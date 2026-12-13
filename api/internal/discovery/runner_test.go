@@ -147,7 +147,9 @@ func TestRunnerEndToEnd(t *testing.T) {
 			}
 		}
 	})
-	_, bBase := site(t, func(string) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) } })
+	_, bBase := site(t, func(string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }
+	})
 
 	// User and subscriptions.
 	hash, _ := auth.HashPassword("discovery-password")
