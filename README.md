@@ -8,6 +8,21 @@
 
 設計: [docs/design.md](docs/design.md)
 
+## make
+
+よく使う操作は `Makefile` にまとめてある。`make` で一覧を表示する。
+
+| 目的 | コマンド |
+|---|---|
+| 秘密値の作成 (既存ファイルは残す) | `make secrets` |
+| ローカル起動 / 停止 / 確認 | `make dev-up` / `make dev-down` / `make dev-health` |
+| ローカルの管理者作成 | `make dev-admin EMAIL=<email>` |
+| 本番起動 / 停止 / 確認 | `make up` / `make down` / `make health` |
+| 本番の管理者作成 | `make admin EMAIL=<email>` |
+| バックアップを今すぐ取る | `make backup` |
+| バックアップから復元 (DB を上書き。確認あり) | `make restore FILE=<dump>` |
+| テスト | `make test-api` (一時的な postgres:19 を起動して統合テストまで実行) / `make test-extension` |
+
 ## ローカル起動 (postgres + api + fetcher)
 
 必要なもの: Docker (Compose v2)、OpenSSL、Go 1.27 (テスト実行時のみ)。
