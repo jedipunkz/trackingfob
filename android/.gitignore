@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+build/
+**/build/
+.kotlin/
+
+# Local configuration (SDK path, signing, secrets)
+local.properties
+*.keystore
+*.jks
+keystore.properties
+secrets.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# OS
+.DS_Store

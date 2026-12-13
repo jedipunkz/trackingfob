@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rec_title">おすすめ</string>
+    <string name="rec_open_menu">メニューを開く</string>
+    <string name="rec_back">戻る</string>
+    <string name="rec_retry">再試行</string>
+    <string name="rec_refresh">今すぐ更新</string>
+    <string name="rec_refresh_queued">おすすめの更新を受け付けました。数分後に再読み込みしてください。</string>
+    <string name="rec_refresh_too_soon">手動更新は 1 時間に 1 回までです。しばらくしてから再試行してください。</string>
+    <string name="rec_last_run">最終更新: %1$s</string>
+    <string name="rec_last_run_never">まだ実行されていません</string>
+    <string name="rec_tab_new">新着</string>
+    <string name="rec_tab_later">あとで</string>
+    <string name="rec_empty">おすすめの候補はありません。</string>
+    <string name="rec_disabled_description">おすすめ機能はオフになっています。有効にすると、購読中の記事からのリンクやブログロールをもとに、新しく購読するサイトを提案します。外部サービスに送信される情報はありません。</string>
+    <string name="rec_enable">有効にする</string>
+    <string name="rec_recent_entries">最新の記事</string>
+    <string name="rec_subscribe">購読</string>
+    <string name="rec_later">あとで</string>
+    <string name="rec_dismiss">不要</string>
+    <string name="rec_subscribe_to_folder">追加先のフォルダ</string>
+    <string name="rec_subscribed">「%1$s」を購読しました。</string>
+    <string name="rec_reason_link">購読中の%1$sがリンク</string>
+    <string name="rec_reason_link_generic">購読中のサイトがリンク</string>
+    <string name="rec_reason_blogroll">購読中のサイトのブログロールに掲載</string>
+    <string name="rec_reason_hn">Hacker News で話題</string>
+    <string name="rec_reason_mastodon">Mastodon で話題</string>
+    <string name="rec_reason_hatena">はてなブックマークで話題</string>
+    <string name="rec_external_title">Hacker News / Mastodon / はてなブックマークからも探す</string>
+    <string name="rec_external_privacy">設定で外部検索を有効にすると、関心ワードが検索語として Algolia (Hacker News)・はてなブックマーク・指定した Mastodon サーバーに送信されます。記事本文・購読 URL・ユーザー情報は送信しません。</string>
+    <string name="rec_open_settings">設定を開く</string>
+    <string name="rec_interests">関心ワード</string>
+    <string name="rec_interests_description">固定: 常に関心ワードとして使います。自動: 購読記事から自動で選びます。除外: 関心ワードや検索語に使いません。</string>
+    <string name="rec_interests_empty">関心ワードはまだありません。</string>
+    <string name="rec_interest_weight">重み %1$.2f</string>
+    <string name="rec_mode_pinned">固定</string>
+    <string name="rec_mode_auto">自動</string>
+    <string name="rec_mode_excluded">除外</string>
+</resources>

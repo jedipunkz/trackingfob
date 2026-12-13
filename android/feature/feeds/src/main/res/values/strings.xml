@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Left menu (design 5.3.1) -->
+    <string name="menu_title">trackingfob</string>
+    <string name="menu_all">すべて</string>
+    <string name="menu_starred">スター付き</string>
+    <string name="menu_recommendations">おすすめ</string>
+    <string name="menu_unfiled">未分類</string>
+    <string name="menu_add_subscription">購読を追加</string>
+    <string name="menu_settings">設定</string>
+    <string name="menu_invites">招待管理</string>
+    <string name="menu_edit">編集</string>
+    <string name="menu_edit_done">編集を完了</string>
+    <string name="menu_create_folder">フォルダを作成</string>
+    <string name="menu_rename_folder">フォルダ名を変更</string>
+    <string name="menu_folder_name">フォルダ名</string>
+    <string name="menu_delete_folder">フォルダを削除</string>
+    <string name="menu_delete_folder_message">「%1$s」を削除します。中の購読は未分類に移動します。</string>
+    <string name="menu_delete">削除</string>
+    <string name="menu_rename">名前を変更</string>
+    <string name="menu_rename_subscription">購読の名前を変更</string>
+    <string name="menu_subscription_title_hint">表示名（空欄でフィードのタイトル）</string>
+    <string name="menu_move_to_folder">フォルダへ移動</string>
+    <string name="menu_unsubscribe">購読解除</string>
+    <string name="menu_unsubscribe_message">「%1$s」の購読を解除しますか？</string>
+    <string name="menu_close">閉じる</string>
+    <string name="menu_drag">ドラッグして並べ替え</string>
+    <string name="menu_fold">折りたたむ</string>
+    <string name="menu_unfold">展開する</string>
+    <string name="menu_collapse">メニューを縮める</string>
+    <string name="menu_expand">メニューを広げる</string>
+    <string name="menu_feed_error">取得エラー</string>
+
+    <!-- Add subscription -->
+    <string name="add_title">購読を追加</string>
+    <string name="add_description">サイトまたはフィードの URL を入力してください。サイトの URL からフィードを自動で探します。</string>
+    <string name="add_url_label">URL</string>
+    <string name="add_folder_label">フォルダ: %1$s</string>
+    <string name="add_folder_unfiled">未分類</string>
+    <string name="add_pick_folder">追加先のフォルダ</string>
+    <string name="add_submit">追加</string>
+    <string name="add_done">「%1$s」を購読しました。</string>
+    <string name="add_already">このフィードはすでに購読しています。</string>
+    <string name="add_not_a_feed">フィードが見つかりませんでした。URL を確認してください。</string>
+    <string name="add_choose_feed">購読するフィードを選んでください</string>
+    <string name="add_cancel">キャンセル</string>
+    <string name="add_back">戻る</string>
+    <string name="add_open_menu">メニューを開く</string>
+</resources>

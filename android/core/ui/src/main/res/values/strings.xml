@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="common_ok">OK</string>
+    <string name="common_cancel">キャンセル</string>
+    <string name="common_unfiled">未分類</string>
+
+    <string name="error_network">サーバーに接続できません。ネットワークとサーバー URL を確認してください。</string>
+    <string name="error_unauthorized">ログインの有効期限が切れました。もう一度ログインしてください。</string>
+    <string name="error_forbidden">この操作には管理者権限が必要です。</string>
+    <string name="error_not_found">対象が見つかりません。</string>
+    <string name="error_conflict">すでに存在するか、使用済みです。</string>
+    <string name="error_validation">入力内容を確認してください。</string>
+    <string name="error_locked">ログインの失敗が続いたため、アカウントが一時的にロックされています。しばらくしてから再試行してください。</string>
+    <string name="error_rate_limited">リクエストが多すぎます。しばらくしてから再試行してください。</string>
+    <string name="error_server">サーバーでエラーが発生しました (%1$d)。</string>
+    <string name="error_unavailable">サーバーが一時的に利用できません。</string>
+    <string name="error_invalid_server_url">サーバー URL は https:// で始まる正しい URL を入力してください。</string>
+</resources>

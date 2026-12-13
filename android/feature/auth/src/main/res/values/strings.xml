@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="auth_title">trackingfob</string>
+    <string name="auth_login">ログイン</string>
+    <string name="auth_register">新規登録</string>
+    <string name="auth_server_url">サーバー URL</string>
+    <string name="auth_server_url_hint">例: https://rss.example.com</string>
+    <string name="auth_email">メールアドレス</string>
+    <string name="auth_password">パスワード</string>
+    <string name="auth_password_rule">12〜128 文字</string>
+    <string name="auth_password_invalid">パスワードは 12〜128 文字にしてください。</string>
+    <string name="auth_invite_code">招待コード</string>
+    <string name="auth_show_password">パスワードを表示</string>
+    <string name="auth_login_failed">メールアドレスまたはパスワードが違います。</string>
+    <string name="auth_invite_invalid">招待コードが無効・使用済み・期限切れか、このメールアドレスでは登録できません。</string>
+</resources>
