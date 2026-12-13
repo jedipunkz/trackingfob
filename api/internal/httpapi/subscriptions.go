@@ -21,21 +21,21 @@ const subscribeTimeout = 30 * time.Second
 
 const maxNameRunes = 100
 
-type idPath struct {
+type IDPath struct {
 	ID string `path:"id" doc:"UUID"`
 }
 
-type folderBody struct {
+type FolderBody struct {
 	Body struct {
 		Name string `json:"name" minLength:"1" maxLength:"400"`
 	}
 }
 
-type createFolderInput = folderBody
+type createFolderInput = FolderBody
 
 type renameFolderInput struct {
-	idPath
-	folderBody
+	IDPath
+	FolderBody
 }
 
 type folderOutput struct{ Body Folder }
@@ -76,7 +76,7 @@ type createSubscriptionInput struct {
 }
 
 type patchSubscriptionInput struct {
-	idPath
+	IDPath
 	Body struct {
 		TitleOverride *string `json:"title_override,omitempty" maxLength:"400" doc:"\"\" clears it"`
 		FolderID      *string `json:"folder_id,omitempty" doc:"\"\" moves the subscription to unfiled"`
@@ -237,7 +237,7 @@ func (s *Server) renameFolder(ctx context.Context, in *renameFolderInput) (*fold
 	return s.folderWithCount(ctx, f)
 }
 
-func (s *Server) deleteFolder(ctx context.Context, in *idPath) (*struct{}, error) {
+func (s *Server) deleteFolder(ctx context.Context, in *IDPath) (*struct{}, error) {
 	id, ok := parseUUID(in.ID)
 	if !ok {
 		return nil, notFound("folder")
@@ -588,7 +588,7 @@ func (s *Server) patchSubscription(ctx context.Context, in *patchSubscriptionInp
 	return s.subscription(ctx, uid, id)
 }
 
-func (s *Server) deleteSubscription(ctx context.Context, in *idPath) (*struct{}, error) {
+func (s *Server) deleteSubscription(ctx context.Context, in *IDPath) (*struct{}, error) {
 	id, ok := parseUUID(in.ID)
 	if !ok {
 		return nil, notFound("subscription")

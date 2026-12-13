@@ -30,7 +30,7 @@ type recommendationListOutput struct {
 }
 
 type subscribeCandidateInput struct {
-	idPath
+	IDPath
 	Body *struct {
 		FolderID *string `json:"folder_id,omitempty"`
 	} `required:"false"`
@@ -176,8 +176,8 @@ func (s *Server) subscribeRecommendation(ctx context.Context, in *subscribeCandi
 	return s.subscription(ctx, uid, subID)
 }
 
-func (s *Server) setCandidateStatus(status string) func(context.Context, *idPath) (*struct{}, error) {
-	return func(ctx context.Context, in *idPath) (*struct{}, error) {
+func (s *Server) setCandidateStatus(status string) func(context.Context, *IDPath) (*struct{}, error) {
+	return func(ctx context.Context, in *IDPath) (*struct{}, error) {
 		id, ok := parseUUID(in.ID)
 		if !ok {
 			return nil, notFound("recommendation")

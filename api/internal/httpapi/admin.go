@@ -109,7 +109,7 @@ func (s *Server) createInvite(ctx context.Context, in *createInviteInput) (*crea
 	return out, nil
 }
 
-func (s *Server) deleteInvite(ctx context.Context, in *idPath) (*struct{}, error) {
+func (s *Server) deleteInvite(ctx context.Context, in *IDPath) (*struct{}, error) {
 	if _, err := s.requireAdmin(ctx); err != nil {
 		return nil, err
 	}
