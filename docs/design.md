@@ -3,7 +3,7 @@
 複数ユーザー対応の RSS リーダー。Go 製 API サーバーを中心に、Android アプリ (Kotlin) と Web 版 (Chrome 拡張) をクライアントとする。
 
 - ステータス: Draft
-- 最終更新: 2026-12-13 (v4: API / fetcher の実装言語を Rust から Go に変更)
+- 最終更新: 2026-12-13 (v5: 技術調査に基づきバージョン・ライブラリを更新)
 
 ## 1. 目的とスコープ
 
@@ -84,7 +84,7 @@ trackingfob/
 │   ├── sqlc.yaml
 │   └── go.mod
 ├── android/             # Gradle プロジェクト
-├── extension/           # Chrome 拡張 (Vite + TypeScript)
+├── extension/           # Chrome 拡張 (WXT + Svelte 5 + TypeScript)
 ├── openapi/             # 生成された openapi.json
 ├── docs/
 │   └── design.md
@@ -103,10 +103,11 @@ monorepo を選んだ理由: API スキーマ変更とクライアント修正�
 
 | 用途 | 採用 | 理由 |
 |---|---|---|
-| Go バージョン | 最新安定版を `go.mod` の `go` / `toolchain` で固定 | ビルド環境差をなくす |
+| Go バージョン | 1.27 (`go.mod` の `go` / `toolchain` で固定) | ビルド環境差をなくす。1.27 で標準入りした `encoding/json/v2` と `uuid` を使い外部依存を減らす |
+| JSON | 標準 `encoding/json/v2` | 1.27 で正式化。v1 より厳密で高速 |
 | HTTP サーバー | 標準 `net/http` (ServeMux のパスパターン) | 外部フレームワーク不要。依存を減らす |
 | API 定義 / OpenAPI | huma v2 (net/http アダプタ) | Go の型からリクエスト検証と OpenAPI 3.1 を生成できる (コード起点) |
-| DB | PostgreSQL 16 | 複数ユーザー・並行書き込み・JSONB |
+| DB | PostgreSQL 19 | 複数ユーザー・並行書き込み・JSONB。メジャー更新には dump/restore が必要なため、開始時点で最新にして将来の移行回数を減らす |
 | DB ドライバ | pgx v5 (pgxpool) | PostgreSQL 専用で高機能・高速 |
 | クエリ | sqlc | SQL を書いて型付き Go コードを生成。ORM を挟まず、SQL の誤りを生成時に検出 |
 | マイグレーション | goose (SQL ファイルを `embed` でバイナリに同梱) | 起動時に適用でき、イメージに SQL ファイルを別途置かなくて済む |
@@ -182,6 +183,7 @@ erDiagram
 
 設計判断:
 
+- `entries` 以外の id は UUIDv7 を DB 側で生成する (`DEFAULT uuidv7()`、PostgreSQL 18 以降)。理由: 時刻順に並ぶため B-tree インデックスの断片化が少ない。`entries` は keyset ページングの tie-breaker に使うため bigserial のまま。
 - `feeds` / `entries` をユーザー間で共有する。理由: 同じフィードを複数人が購読しても取得は 1 回で済む。
 - 既読状態は「既読にした行だけ持つ」方式。理由: 新着記事ごとに全購読者分の行を作らずに済む。
 - 未読数は `entries` と `entry_states` の差分で計算する。性能問題が出たら `subscriptions.unread_count` のキャッシュ列を追加する (要検証)。
@@ -279,21 +281,23 @@ erDiagram
 | アーキテクチャ | MVVM + 単方向データフロー (UiState) | Compose と相性が良い |
 | DI | Hilt | Android 公式推奨 |
 | HTTP | Retrofit + OkHttp + kotlinx.serialization | 実績。API クライアントは手書き (5.4) |
-| ローカル DB | Room | オフライン閲覧・未読管理 |
-| ページング | Paging 3 (RemoteMediator) | Room をキャッシュにした一覧表示 |
+| ローカル DB | Room 3 (`androidx.room3`) | オフライン閲覧・未読管理。Room 2 は保守モードのため新規は 3 系 |
+| ページング | Paging 3 (RemoteMediator) | Room をキャッシュにした一覧表示。Room 3 との連携方法は要検証 (M3 着手時に確認) |
 | バックグラウンド同期 | WorkManager (PeriodicWork 30 分、ネットワーク接続時のみ) | OS の制約に従った定期実行 |
 | トークン保存 | DataStore + Android Keystore で暗号化 | 平文保存を避ける |
 | 本文表示 | WebView (JavaScript 無効) | サニタイズ済み HTML を表示 |
-| minSdk / targetSdk / compileSdk | 36 / 36 / 36 (Android 16) | 対象端末 Galaxy Z Fold8 のみのため古い OS 対応を切る。Fold7 が Android 16 で出荷されており Fold8 はそれ以上の想定 (Fold8 の出荷 OS バージョンは未確認) |
-| 大画面対応 | Material 3 Adaptive (`ListDetailPaneScaffold`, `WindowSizeClass`) | 折りたたみ時 1 ペイン、展開時 2 ペイン。Android 16 では大画面で画面向き・リサイズ制限が無視されるため最初から可変レイアウトにする |
+| minSdk / targetSdk / compileSdk | 37 / 37 / 37 (Android 17) | 対象端末 Galaxy Z Fold8 のみのため古い OS 対応を切る。Fold8 は Android 17 (One UI 9) で出荷 |
+| ビルド | Kotlin 2.4.20 + Android Gradle Plugin 9 | AGP 9 は Kotlin コンパイルを内蔵し、Kotlin Android プラグインの設定が不要 |
+| 画面遷移 | Navigation 3 (1.1 以降) | 2025-11 に stable。Scenes API で 1 ペイン / 2 ペインを同じバックスタックで扱える。Google が Navigation Compose からの移行を推奨 |
+| 大画面対応 | Navigation 3 の list-detail Scene + Material 3 Adaptive (`WindowSizeClass`) | 折りたたみ時 1 ペイン、展開時 2 ペイン。targetSdk 37 では幅 600dp 以上で画面向き・リサイズ制限のオプトアウトが無くなるため最初から可変レイアウトにする |
 
 ### 5.2 モジュール構成
 
 ```
 android/
-├── app/                 # エントリポイント・ナビゲーション
+├── app/                 # エントリポイント・Navigation 3 のバックスタックと Scene 定義
 ├── core/network/        # API クライアント (手書き)・認証 Interceptor / Authenticator
-├── core/database/       # Room
+├── core/database/       # Room 3
 ├── core/data/           # Repository (network + database 統合)
 ├── feature/auth/        # ログイン・登録
 ├── feature/feeds/       # 購読一覧・フォルダ・購読追加
@@ -374,9 +378,9 @@ OkHttp 設定:
 | 用途 | 採用 | 理由 |
 |---|---|---|
 | マニフェスト | Manifest V3 | Chrome の必須要件 |
-| 言語 / ビルド | TypeScript + Vite (CRXJS プラグイン) | HMR と MV3 ビルドの両立 |
+| 言語 / ビルド | TypeScript + WXT (Vite ベース) | MV3 マニフェスト生成・HMR・エントリポイント (service worker / side panel / popup / options) のファイル規約を標準で持つ。CRXJS は保守継続が不透明なため不採用 |
 | UI | Svelte 5 (runes) | コンパイル時に最適化され実行時ライブラリが小さい。拡張は起動回数が多く初期表示の軽さが効く。runes で状態管理が標準機能だけで書ける |
-| ビルド補助 | @crxjs/vite-plugin + @sveltejs/vite-plugin-svelte | MV3 マニフェスト生成と Svelte ビルドの統合 |
+| ビルド補助 | @wxt-dev/module-svelte | WXT と Svelte ビルドの統合 |
 | 状態保存 | chrome.storage.local | 拡張内で永続化 |
 
 ### 6.2 構成要素
@@ -439,7 +443,7 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 
 | サービス | イメージ | 公開ポート | ボリューム | 備考 |
 |---|---|---|---|---|
-| postgres | postgres:16 | なし (内部ネットワークのみ) | `pgdata` | パスワードは secret `db_password` |
+| postgres | postgres:19 | なし (内部ネットワークのみ) | `pgdata` | パスワードは secret `db_password` |
 | caddy | caddy:2 | 80/tcp, 443/tcp, 443/udp | `caddy_data` (証明書), `caddy_config` | 7.3.2 |
 | api | 自前ビルド (`trackingfob-server`) | なし (caddy からのみ到達) | なし | 起動時に goose で未適用マイグレーションを適用。secrets: `db_password`, `jwt_signing_key` |
 | fetcher | 自前ビルド (`trackingfob-fetcher`) | なし | なし | 外向き通信のみ。secret: `db_password` |
@@ -545,13 +549,26 @@ Caddyfile の想定:
 | 1 | 本番ホスティング | 自宅サーバー、docker compose で api / fetcher / postgres を管理 | 7.3 |
 | 2 | 拡張の UI ライブラリ | Svelte 5 | 6.1 |
 | 3 | Android API クライアント | 手書き (Retrofit) | 5.4 |
-| 4 | Android minSdk | 36 (Android 16)。Galaxy Z Fold8 前提 | 5.1 |
+| 4 | Android minSdk | 37 (Android 17)。Galaxy Z Fold8 前提 | 5.1 |
 | 5 | 新規ユーザー登録 | 招待制 | 4.2.1 |
 | 6 | 記事保持期間 | 180 日 + フィード毎 2,000 件上限、スター付きは無期限 | 4.3.1 |
 | 7 | JWT 署名方式 | EdDSA (Ed25519) | 4.2 |
 | 8 | 外部公開方式 | Caddy + ポート開放 (Let's Encrypt) | 7.3.2 |
 | 9 | 公開用ドメイン | 取得・名前解決済みのドメインを使う。リポジトリには書かず `.env` で渡す | 7.3.2 |
 | 10 | API / fetcher の実装言語 | Go (当初案の Rust から変更) | 4.1 |
+| 11 | Go バージョン | 1.27 (`encoding/json/v2`, 標準 `uuid` を使用) | 4.1 |
+| 12 | PostgreSQL | 19、ID は UUIDv7 | 4.1, 4.3 |
+| 13 | Android 画面遷移 | Navigation 3 (list-detail Scene) | 5.1 |
+| 14 | Android ローカル DB | Room 3 | 5.1 |
+| 15 | Android ビルド | Kotlin 2.4.20 + AGP 9 | 5.1 |
+| 16 | 拡張のビルド | WXT (CRXJS から変更) | 6.1 |
+
+#### 9.1.1 MVP 後に検討
+
+| 項目 | 内容 | 懸念 |
+|---|---|---|
+| パスキー (WebAuthn) | go-webauthn + Android Credential Manager | Chrome 拡張画面からのパスキー利用可否が未確認 |
+| DI を Metro へ | Hilt の代替。コンパイラプラグイン方式でビルドが速い | ViewModel 連携の成熟度が未確認 |
 
 ### 9.2 未決定事項
 
