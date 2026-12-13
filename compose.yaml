@@ -1,0 +1,56 @@
+# Production stack on the home server (docs/design.md 7.3.1).
+# caddy and fetcher are added in later milestones.
+name: trackingfob
+
+services:
+  postgres:
+    image: postgres:19
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: trackingfob
+      POSTGRES_DB: trackingfob
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>/docker.
+      - pgdata:/var/lib/postgresql
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trackingfob -d trackingfob"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ./api
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_USER: trackingfob
+      DB_NAME: trackingfob
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - edge
+      - backend
+
+networks:
+  # caddy <-> api
+  edge: {}
+  # api / fetcher <-> postgres. No route to the outside.
+  backend:
+    internal: true
+
+volumes:
+  pgdata: {}
+
+secrets:
+  db_password:
+    file: ./secrets/db_password

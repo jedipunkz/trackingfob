@@ -1,0 +1,8 @@
+# Local development overrides.
+# Usage: docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+services:
+  api:
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      LOG_LEVEL: debug
