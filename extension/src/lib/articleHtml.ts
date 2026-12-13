@@ -16,8 +16,11 @@ export function isSafeHttpUrl(value: string, base?: string): string | null {
 
 /** Returns a cleaned fragment built from `html`, with URLs resolved against `baseUrl`. */
 export function cleanArticleHtml(doc: Document, html: string, baseUrl: string | undefined): DocumentFragment {
-  const parsed = new DOMParser().parseFromString(`<!doctype html><body>${html}`, 'text/html');
-  const body = parsed.body;
+  // <template> content lives in an inert document: nothing loads and no
+  // event handler can fire while the markup is being cleaned.
+  const template = doc.createElement('template');
+  template.innerHTML = html;
+  const body = template.content;
   for (const el of Array.from(body.querySelectorAll(REMOVE_SELECTOR))) el.remove();
   for (const el of Array.from(body.querySelectorAll('*'))) {
     for (const attr of Array.from(el.attributes)) {
@@ -46,7 +49,5 @@ export function cleanArticleHtml(doc: Document, html: string, baseUrl: string | 
     }
     if (el.tagName === 'IMG') el.setAttribute('loading', 'lazy');
   }
-  const frag = doc.createDocumentFragment();
-  for (const node of Array.from(body.childNodes)) frag.appendChild(doc.importNode(node, true));
-  return frag;
+  return doc.importNode(body, true);
 }
