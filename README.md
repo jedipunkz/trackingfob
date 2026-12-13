@@ -37,7 +37,7 @@
    | `BACKUP_DIR` | 推奨 | バックアップ出力先。別ディスクを指定する。既定 `./backups` |
    | `BACKUP_TIME` | 任意 | バックアップ時刻 (JST)。既定 `03:30` |
    | `BACKUP_KEEP` | 任意 | バックアップ保持世代数。既定 `14` |
-   | `EDGE_SUBNET` | 任意 | caddy–api 間ネットワークのサブネット。既定 `172.30.0.0/24`。LAN と重なる場合のみ変更 |
+   | `EDGE_SUBNET` | 任意 | caddy–api 間ネットワークのサブネット。既定 `10.213.47.0/24`。`Pool overlaps` で起動できない場合や LAN と重なる場合に変更 |
 
 3. ルーターで 80/tcp, 443/tcp, 443/udp をサーバーへ転送する。
 4. `docker compose up -d --build` で起動する。

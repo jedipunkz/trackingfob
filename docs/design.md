@@ -648,7 +648,7 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 - API / fetcher は同一 Dockerfile (multi-stage、`CGO_ENABLED=0` の静的バイナリ、実行イメージは distroless/static、非 root ユーザー) で 2 バイナリをビルドし、`docker compose up -d --build` でサーバー上でビルドする。
 - 全サービス `restart: unless-stopped`、postgres に healthcheck を設定し api / fetcher は `depends_on: condition: service_healthy`。
 - ネットワークを 3 つに分ける: `edge` (caddy, api)、`backend` (api, fetcher, backup, postgres。`internal: true` で外部経路なし)、`egress` (fetcher の外向き通信用)。理由: caddy から postgres に到達できないようにし、外部へ出られるのを caddy と fetcher に限る。
-- `edge` のサブネットは固定 (既定 `172.30.0.0/24`、`.env` の `EDGE_SUBNET` で変更可) とし、api の `TRUSTED_PROXY_CIDRS` に同じ値を渡す。理由: caddy の `X-Forwarded-For` のみを信頼するため。
+- `edge` のサブネットは固定 (既定 `10.213.47.0/24`。Docker の自動割り当て範囲 172.17〜31.x / 192.168.x と重ならない値。`.env` の `EDGE_SUBNET` で変更可) とし、api の `TRUSTED_PROXY_CIDRS` に同じ値を渡す。理由: caddy の `X-Forwarded-For` のみを信頼するため。
 - ローカル開発は `compose.yaml` + `compose.dev.yaml` を重ねて起動する。dev では api を `127.0.0.1:8080` に公開し、caddy と backup は profile `prod` に入れて起動しない。
 - 初期セットアップ手順: README.md の「本番起動」を参照。
 
