@@ -5,7 +5,10 @@ plugins {
 
 android {
     namespace = "com.trackingfob.core.ui"
-    compileSdk = 37
+    compileSdk {
+        // Compose 1.13 needs API 37.1 or later to compile against.
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         minSdk = 37

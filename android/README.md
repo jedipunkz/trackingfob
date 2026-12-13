@@ -7,7 +7,7 @@ trackingfob (複数ユーザー対応 RSS リーダー) の Android クライア
 ## 必要なもの
 
 - Android Studio (Android Gradle Plugin 9.5 に対応する版) または JDK 17 以上 + Android SDK
-- Android SDK Platform 37 (Android 17)
+- Android SDK Platform 37.2 (compileSdk。minSdk / targetSdk は 37 = Android 17)
 - インターネット接続 (Google Maven / Maven Central から依存ライブラリを取得します)
 - HTTPS で公開された trackingfob サーバー (平文 HTTP は使えません)
 
