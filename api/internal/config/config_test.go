@@ -17,9 +17,24 @@ func TestLoad(t *testing.T) {
 	t.Setenv("DB_PASSWORD_FILE", pwFile)
 	t.Setenv("DB_HOST", "db.internal")
 
-	cfg, err := Load()
+	t.Setenv("TRUSTED_PROXY_CIDRS", "172.18.0.0/16, 10.0.0.5")
+
+	cfg, err := LoadServer()
 	if err != nil {
-		t.Fatalf("Load() error = %v", err)
+		t.Fatalf("LoadServer() error = %v", err)
+	}
+	if got := cfg.TrustedProxies(); len(got) != 2 || got[0].String() != "172.18.0.0/16" || got[1].String() != "10.0.0.5/32" {
+		t.Errorf("TrustedProxies() = %v", got)
+	}
+	if cfg.RetentionDays != 180 || cfg.RetentionMaxPerFeed != 2000 || cfg.AllowPrivateNetworks {
+		t.Errorf("unexpected defaults: %+v", cfg.Common)
+	}
+	fcfg, err := LoadFetcher()
+	if err != nil {
+		t.Fatalf("LoadFetcher() error = %v", err)
+	}
+	if fcfg.FetchConcurrency != 32 || fcfg.FetchPerHost != 2 || fcfg.DiscoveryHNDailyLimit != 50 {
+		t.Errorf("unexpected fetcher defaults: %+v", fcfg)
 	}
 	u, err := url.Parse(cfg.DatabaseURL())
 	if err != nil {
@@ -60,8 +75,8 @@ func TestLoadErrors(t *testing.T) {
 			} else {
 				t.Setenv("DB_PASSWORD_FILE", tt.pwFile)
 			}
-			if _, err := Load(); err == nil {
-				t.Fatal("Load() error = nil, want error")
+			if _, err := LoadServer(); err == nil {
+				t.Fatal("LoadServer() error = nil, want error")
 			}
 		})
 	}
