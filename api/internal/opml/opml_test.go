@@ -25,7 +25,7 @@ func TestParse(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Item{
-		{Folder: "Tech", Title: "Go Blog", XMLURL: "https://go.dev/blog/feed.atom"},
+		{Folder: "Tech", Title: "Go Blog", XMLURL: "https://go.dev/blog/feed.atom", HTMLURL: "https://go.dev/blog"},
 		{Folder: "Tech", Title: "Deep", XMLURL: "https://deep.example/rss"},
 		{Folder: "", Title: "Loose & Free", XMLURL: "https://loose.example/feed"},
 	}
@@ -54,7 +54,7 @@ func TestExportRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Item{{Folder: "Tech <&>", Title: "Go", XMLURL: "https://go.dev/feed"}, {Title: "U", XMLURL: "https://u.example/rss"}}
+	want := []Item{{Folder: "Tech <&>", Title: "Go", XMLURL: "https://go.dev/feed", HTMLURL: "https://go.dev/"}, {Title: "U", XMLURL: "https://u.example/rss"}}
 	if !slices.Equal(items, want) {
 		t.Errorf("round trip = %+v", items)
 	}

@@ -14,9 +14,10 @@ import (
 type Item struct {
 	// Folder is the name of the top-level outline that contains the feed, or
 	// "" for feeds at the top level.
-	Folder string
-	Title  string
-	XMLURL string
+	Folder  string
+	Title   string
+	XMLURL  string
+	HTMLURL string
 }
 
 type document struct {
@@ -87,7 +88,12 @@ func collect(os []outline, folder string, items *[]Item) {
 }
 
 func item(o outline, folder string) Item {
-	return Item{Folder: folder, Title: strings.TrimSpace(firstNonEmpty(o.Title, o.Text)), XMLURL: strings.TrimSpace(o.XMLURL)}
+	return Item{
+		Folder:  folder,
+		Title:   strings.TrimSpace(firstNonEmpty(o.Title, o.Text)),
+		XMLURL:  strings.TrimSpace(o.XMLURL),
+		HTMLURL: strings.TrimSpace(o.HTMLURL),
+	}
 }
 
 func firstNonEmpty(ss ...string) string {
