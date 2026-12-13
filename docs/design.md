@@ -3,7 +3,7 @@
 複数ユーザー対応の RSS リーダー。Go 製 API サーバーを中心に、Android アプリ (Kotlin) と Web 版 (Chrome 拡張) をクライアントとする。
 
 - ステータス: Draft
-- 最終更新: 2026-12-13 (v7: おすすめの候補収集を無料・鍵不要の方式に変更、Brave 不採用)
+- 最終更新: 2026-12-13 (v8: おすすめの取得元にはてなブックマーク検索 RSS を追加)
 
 ## 1. 目的とスコープ
 
@@ -54,7 +54,7 @@ flowchart LR
     DB[(PostgreSQL)]
   end
   F[(外部フィード)]
-  B[(HN Search API / Mastodon タグ RSS)]
+  B[(HN Search API / Mastodon タグ RSS / はてなブックマーク検索 RSS)]
 
   A -- HTTPS / JSON --> P
   C -- HTTPS / JSON --> P
@@ -193,7 +193,7 @@ erDiagram
 | entries | id (bigserial), feed_id, guid, url, title, author, content_html (サニタイズ済み), summary, published_at, fetched_at | (feed_id, guid) unique |
 | entry_states | user_id, entry_id, read_at, starred_at, updated_at | PK (user_id, entry_id)。行が無い = 未読・非スター |
 | interest_terms | user_id, term, weight, mode (`auto` / `pinned` / `excluded`), updated_at | PK (user_id, term)。`auto` は抽出のたびに置き換え、`pinned` / `excluded` はユーザー操作でのみ変わる |
-| feed_candidates | id, user_id, feed_url, site_url, title, description, score, sources (text[]: `link` / `blogroll` / `hn` / `mastodon`), linked_by_feed_ids (uuid[]), matched_terms (text[]), sample_entries (jsonb, 最新 3 件のタイトル・URL), status (`new` / `later` / `subscribed` / `dismissed`), discovered_at, updated_at | (user_id, feed_url) unique。`dismissed` は削除せず残し再提案を防ぐ |
+| feed_candidates | id, user_id, feed_url, site_url, title, description, score, sources (text[]: `link` / `blogroll` / `hn` / `mastodon` / `hatena`), linked_by_feed_ids (uuid[]), matched_terms (text[]), sample_entries (jsonb, 最新 3 件のタイトル・URL), status (`new` / `later` / `subscribed` / `dismissed`), discovered_at, updated_at | (user_id, feed_url) unique。`dismissed` は削除せず残し再提案を防ぐ |
 | discovery_runs | id, user_id, started_at, finished_at, trigger (`schedule` / `manual`), queries (text[]), external_calls (jsonb: 取得元別の呼び出し数), sites_examined, candidates_found, status, error | 実行履歴。外部呼び出し数の日次集計にも使う |
 | site_feed_cache | site_key (PK), feed_url (nullable), title, checked_at | サイト単位のフィード検出結果。全ユーザー共有、30 日有効。`feed_url` NULL = フィード無しと判定済み |
 | feed_blogrolls | feed_id, site_key, url, fetched_at | 購読先サイトのブログロールから得たリンク。全ユーザー共有、30 日毎に再取得 |
@@ -312,6 +312,7 @@ erDiagram
 | 主 | B. ブログロール探索 (4.7.3) | なし | 有効 (`discovery_enabled`) |
 | 補助 (英語) | C. Hacker News Search API (4.7.5) | 関心ワード (Algolia へ) | 無効 (`external_search_enabled`) |
 | 補助 (日本語可) | D. Mastodon タグ RSS (4.7.5) | 関心ワード (指定サーバーへ) | 無効 (`external_search_enabled` かつ `mastodon_instance` 設定時) |
+| 補助 (日本語) | E. はてなブックマーク検索 RSS (4.7.5) | 関心ワード (はてなへ) | 無効 (`external_search_enabled`) |
 
 不採用: Brave Search API (無料枠でもクレジットカード登録が必要)、SearXNG (検索エンジンのスクレイピングで不安定・規約リスク)、Bluesky 投稿検索 (未認証では不安定)、他ユーザーの購読からの推薦 (ユーザー数が少なく効果が薄い、他人の購読を間接的に露出する)。
 
@@ -323,7 +324,7 @@ fetcher 内のジョブとして、`discovery_enabled = true` のユーザーご
 2. サイト集合を作る。キーは「サイトキー」(4.7.2) とし、取得元ごとの言及情報を記録する。
    1. A: リンク解析
    2. B: ブログロール
-   3. C / D: `external_search_enabled = true` の場合のみ
+   3. C / D / E: `external_search_enabled = true` の場合のみ
 3. 除外: ユーザーが購読済みのサイト、`feed_candidates` で `dismissed` のサイト、除外ドメインリスト (4.7.2)。
 4. 優先度 (言及スコア、4.7.6) 上位 50 サイトについてフィードを検出する。`site_feed_cache` に 30 日以内の結果があれば再取得しない。
    1. サイトのトップページ HTML の `<link rel="alternate" type="application/rss+xml|atom+xml|feed+json">`
@@ -365,23 +366,23 @@ fetcher 内のジョブとして、`discovery_enabled = true` のユーザーご
 | 連結 | 連続する名詞を複合語として 1 語にまとめる (例: 「機械」「学習」→「機械学習」) |
 | スコア | TF-IDF。TF = ユーザー文書群内の重み付き出現数、IDF = 全フィードの過去 30 日記事を文書集合とする |
 | 出力 | 上位 30 語を `interest_terms` (`mode=auto`) に置き換え保存 |
-| 用途 | 候補の類似度計算 (4.7.6) と、C / D の検索語 |
+| 用途 | 候補の類似度計算 (4.7.6) と、C / D / E の検索語 |
 
 LLM は使わない。理由: 費用ゼロ、閲覧傾向を外部の LLM に送らない、結果が決定的でテストしやすい。
 
-#### 4.7.5 補助: 外部検索 (C / D)
+#### 4.7.5 補助: 外部検索 (C / D / E)
 
 検索語: `pinned` 全件 + `auto` 上位から合計 5 語。`excluded` は使わない。
 
-| 項目 | C. Hacker News Search API | D. Mastodon タグ RSS |
-|---|---|---|
-| リクエスト | `GET https://hn.algolia.com/api/v1/search?query=<語>&tags=story&hitsPerPage=20` | `GET https://<mastodon_instance>/tags/<タグ>.rss` |
-| 対象語 | ASCII のみで構成される語 (英語) | 全語。空白・記号を除去してタグ化 |
-| 抽出 | 各 hit の `url` をサイトキー化 | 各 item の本文 HTML 内の外部リンクをサイトキー化。インスタンス自身のホストと `/@`・`/tags/` で始まるパスは除外 |
-| 鍵 | 不要 | 不要 |
-| 上限 | 全ユーザー合計 50 回 / 日 (`DISCOVERY_HN_DAILY_LIMIT`)、1 回 / 秒 | 全ユーザー合計 25 回 / 日 / インスタンス (`DISCOVERY_MASTODON_DAILY_LIMIT`)、2 秒間隔 |
-| 失敗時 | 429 / 5xx はその日の残りを中止しログに記録 | 同左。404 (RSS 無効のインスタンス) はユーザーの設定画面に警告を出す |
-| 注意 | レート制限は公式に未記載 (未確認) | 結果はインスタンスごとに異なり、最新 20 件程度 |
+| 項目 | C. Hacker News Search API | D. Mastodon タグ RSS | E. はてなブックマーク検索 RSS |
+|---|---|---|---|
+| リクエスト | `GET https://hn.algolia.com/api/v1/search?query=<語>&tags=story&hitsPerPage=20` | `GET https://<mastodon_instance>/tags/<タグ>.rss` | `GET https://b.hatena.ne.jp/q/<語>?mode=rss` (語は URL エンコード) |
+| 対象語 | ASCII のみで構成される語 (英語) | 全語。空白・記号を除去してタグ化 | 全語 (日本語・英語) |
+| 抽出 | 各 hit の `url` をサイトキー化 | 各 item の本文 HTML 内の外部リンクをサイトキー化。インスタンス自身のホストと `/@`・`/tags/` で始まるパスは除外 | 各 item の `link` (ブックマーク対象ページ) をサイトキー化。`b.hatena.ne.jp` 自身へのリンクは除外 |
+| 鍵 | 不要 | 不要 | 不要 |
+| 上限 | 全ユーザー合計 50 回 / 日 (`DISCOVERY_HN_DAILY_LIMIT`)、1 回 / 秒 | 全ユーザー合計 25 回 / 日 / インスタンス (`DISCOVERY_MASTODON_DAILY_LIMIT`)、2 秒間隔 | 全ユーザー合計 25 回 / 日 (`DISCOVERY_HATENA_DAILY_LIMIT`)、2 秒間隔 |
+| 失敗時 | 429 / 5xx はその日の残りを中止しログに記録 | 同左。404 (RSS 無効のインスタンス) はユーザーの設定画面に警告を出す | 429 / 5xx はその日の残りを中止しログに記録 |
+| 注意 | レート制限は公式に未記載 (未確認) | 結果はインスタンスごとに異なり、最新 20 件程度 | RSS 応答はキーワード `rss` で確認済み (2026-12-13)。日本語キーワードでの応答、並び順・件数を指定するパラメータ、利用規約上の定期取得の可否は未確認 (M6 着手時に確認) |
 
 `mastodon_instance` はホスト名のみ受け付ける (スキーム・パス不可)。https 固定で、取得は 4.6 のクライアント (SSRF 防止) を通す。
 
@@ -394,7 +395,7 @@ score = 0.4 * 類似度 + 0.3 * 言及 + 0.15 * 更新頻度 + 0.15 * 新しさ
 | 要素 | 定義 |
 |---|---|
 | 類似度 | 候補フィードの最新 20 記事から 4.7.4 と同じ方法で語ベクトルを作り、ユーザーの関心ワードベクトルとのコサイン類似度 (0〜1) |
-| 言及 | `min(1, (A のリンク元フィード数 + B のブログロール数 + 0.5 × C/D での出現回数) / 3)` |
+| 言及 | `min(1, (A のリンク元フィード数 + B のブログロール数 + 0.5 × C/D/E での出現回数) / 3)` |
 | 更新頻度 | 直近 30 日の記事数 / 30 を 1 日 1 件で 1.0 に正規化 (上限 1.0) |
 | 新しさ | 最新記事が今日なら 1.0、30 日前で 0 の線形 |
 
@@ -406,7 +407,7 @@ score = 0.4 * 類似度 + 0.3 * 言及 + 0.15 * 更新頻度 + 0.15 * 新しさ
 |---|---|
 | A | 「購読中の『X』『Y』ほか 1 件がリンク」(`linked_by_feed_ids` から最大 3 件) |
 | B | 「『X』のブログロールに掲載」 |
-| C / D | 「Hacker News で話題」「Mastodon #タグ で話題」 |
+| C / D / E | 「Hacker News で話題」「Mastodon #タグ で話題」「はてなブックマークで話題」 |
 | 共通 | `matched_terms` (類似度に寄与した上位 5 語) をチップ表示 |
 
 重みは初期値で、運用しながら調整する。
@@ -416,7 +417,7 @@ score = 0.4 * 類似度 + 0.3 * 言及 + 0.15 * 更新頻度 + 0.15 * 新しさ
 | 設定 (`users`) | 既定 | 意味 |
 |---|---|---|
 | `discovery_enabled` | true | A・B を実行する。外部に送るものは無い (候補サイトへの通常の HTTP 取得のみ) |
-| `external_search_enabled` | false | C・D を実行する。有効化時に「関心ワードが検索語として Algolia (Hacker News) と指定した Mastodon サーバーに送信される」旨を表示する |
+| `external_search_enabled` | false | C・D・E を実行する。有効化時に「関心ワードが検索語として Algolia (Hacker News)・はてなブックマーク・指定した Mastodon サーバーに送信される」旨を表示する |
 | `mastodon_instance` | NULL | D で使う Mastodon サーバーのホスト名 (例: `mstdn.jp`)。設定画面で利用者が入力。NULL なら D は実行しない |
 
 - 外部に送るのは検索語のみ。記事本文・購読 URL・ユーザー情報は送らない。
@@ -501,7 +502,7 @@ Android と Chrome 拡張で同じ構成にする。
 | 要素 | 内容 |
 |---|---|
 | 機能オフ時 | 説明と「有効にする」ボタンのみ表示 |
-| 外部検索の案内 | 外部検索が無効なら、画面下部に「Hacker News / Mastodon からも探す」の案内と設定画面へのリンク (送信内容の説明付き) |
+| 外部検索の案内 | 外部検索が無効なら、画面下部に「Hacker News / Mastodon / はてなブックマークからも探す」の案内と設定画面へのリンク (送信内容の説明付き) |
 | タブ | 新着 / あとで |
 | 候補カード | サイト名、URL、説明、最新記事タイトル 3 件、おすすめ理由 (4.7.6) |
 | 操作 | 購読 (フォルダ選択ダイアログ) / あとで / 不要 |
@@ -621,7 +622,7 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 |---|---|
 | XSS | 本文をサーバーで bluemonday サニタイズ。クライアントでも JS 無効表示 |
 | SSRF | 4.6 の IP 制限。おすすめの候補ページ取得 (4.7) にも同じクライアントを使う |
-| 閲覧傾向の外部送信 | 既定では外部送信なし。外部検索 (C / D) は既定無効で、有効時も送るのは検索語のみ (4.7.7) |
+| 閲覧傾向の外部送信 | 既定では外部送信なし。外部検索 (C / D / E) は既定無効で、有効時も送るのは検索語のみ (4.7.7) |
 | 認証情報 | 秘密値 (DB パスワード・JWT 署名鍵) は Docker secrets。`secrets/` は .gitignore 対象でコミットしない |
 | 招待制 | 招待コードはハッシュ保存・1 回限り・7 日失効 (4.2.1) |
 | 通信 | 本番は HTTPS 必須。Android は cleartext 無効。TLS 終端は caddy (7.3.2) |
@@ -761,7 +762,7 @@ Caddyfile の想定:
 | 17 | 画面構成 | Android・拡張とも左メニュー (すべて / スター / おすすめ / フォルダ / 未分類) | 5.3.1 |
 | 18 | Web 版の表示形態 | サイドパネルのみ (タブ表示なし) | 6.2 |
 | 19 | フォルダ | 1 階層、並べ替え可 | 4.3 |
-| 20 | おすすめの候補収集 | 主: 購読記事のリンク解析 + ブログロール (外部送信なし)。補助: Hacker News Search API + Mastodon タグ RSS (任意)。Brave は不採用 (有料登録が必要) | 4.7 |
+| 20 | おすすめの候補収集 | 主: 購読記事のリンク解析 + ブログロール (外部送信なし)。補助: Hacker News Search API + Mastodon タグ RSS + はてなブックマーク検索 RSS (任意)。Brave は不採用 (有料登録が必要) | 4.7 |
 | 21 | 関心ワード抽出 | 統計的手法 (kagome + TF-IDF)、LLM 不使用 | 4.7.4 |
 | 22 | Mastodon サーバー | 利用者が設定画面で指定 (既定なし) | 4.7.7 |
 
@@ -771,7 +772,6 @@ Caddyfile の想定:
 |---|---|---|
 | パスキー (WebAuthn) | go-webauthn + Android Credential Manager | Chrome 拡張画面からのパスキー利用可否が未確認 |
 | DI を Metro へ | Hilt の代替。コンパイラプラグイン方式でビルドが速い | ViewModel 連携の成熟度が未確認 |
-| おすすめ取得元: はてなブックマーク検索 RSS | 日本語のキーワード検索結果を RSS で取得 | 現在も RSS 提供があるか未確認 |
 | おすすめ取得元: Feedly フィード検索 (`/v3/search/feeds`) | キーワードからフィードを直接得られる | 未認証利用が Feedly API 利用規約に反しないか未確認 |
 | おすすめ取得元: Kagi Small Web リスト | GitHub 公開の個人ブログフィード一覧 (数万件規模) と関心ワードを照合 | 全件取得は自宅サーバーに重い。段階取得の設計が必要 |
 
