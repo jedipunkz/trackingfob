@@ -21,7 +21,7 @@
 {"error": {"code": "unauthorized", "message": "invalid or expired token", "details": ["..."]}}
 ```
 
-`details` は検証エラー時のみ。`code` は HTTP ステータス名の snake_case。
+`details` は検証エラー時と、POST /subscriptions で複数フィードを検出した 409 の時のみ (それ以外は省略)。`code` は HTTP ステータス名の snake_case。
 
 | ステータス | code | 主な発生条件 |
 |---|---|---|
@@ -31,10 +31,12 @@
 | 404 | `not_found` | 対象が存在しない、または他ユーザーのもの |
 | 409 | `conflict` | 購読済み、フォルダ名重複、招待コード使用済み、複数フィード検出 |
 | 413 | `request_entity_too_large` | OPML が 2 MiB 超 |
-| 422 | `unprocessable_entity` | 入力値の検証エラー、フィードとして解析できない URL |
+| 422 | `unprocessable_entity` | 入力値の検証エラー、フィードとして解析できない URL、現在のパスワード誤り、招待コードの不正・期限切れ・メール不一致 |
 | 423 | `locked` | ログイン連続失敗によるアカウントロック中 |
 | 429 | `too_many_requests` | レート制限、おすすめ手動更新の 1 時間制限 |
 | 503 | `service_unavailable` | DB 接続不可 |
+
+例外: 存在しないメソッドへのリクエスト (405) は JSON ではなく本文がプレーンテキストになる。
 
 ## 2. 型
 
@@ -65,6 +67,7 @@
  "unread_count": 3, "last_fetched_at": "... or null", "last_error": "string or null",
  "created_at": "..."}
 ```
+`site_url` はフィードにサイト URL が無い場合 null (MenuSubscription も同じ)。
 
 ### Entry (一覧用)
 ```json
@@ -96,7 +99,7 @@ Entry の全フィールド + `"content_html": "サニタイズ済み HTML or nu
  "sample_entries": [{"title": "...", "url": "...", "published_at": "..."}],
  "status": "new | later", "discovered_at": "..."}
 ```
-`linked_by` は最大 3 件。
+`linked_by` は最大 3 件 (総数は返さない)。`site_url` は常に文字列。ブログロールの取得元フィード名と Mastodon のタグ名は返さない (`sources` のみ)。
 
 ### InterestTerm
 ```json
@@ -119,20 +122,25 @@ Entry の全フィールド + `"content_html": "サニタイズ済み HTML or nu
 
 パスワードは 12〜128 文字。メールは小文字に正規化。
 
+エラー:
+- POST /auth/register: 招待コード不正・期限切れ・メール不一致は 422、使用済みは 409、メール登録済みは 409。
+- PUT /me/password: 現在のパスワード誤りは 422 (401 ではない。理由: 401 はクライアントにトークン失効と解釈されるため)。
+- PATCH /me: `mastodon_instance` がホスト名でなければ 422。
+
 ### 3.2 左メニュー・フォルダ・購読
 
 | メソッド | パス | 認証 | リクエスト | 成功レスポンス |
 |---|---|---|---|---|
 | GET | /menu | ○ | - | 200 Menu (下記) |
 | GET | /folders | ○ | - | 200 `{"items": [Folder]}` (sort_order 順) |
-| POST | /folders | ○ | `{"name"}` | 201 Folder (末尾に追加) |
+| POST | /folders | ○ | `{"name"}` (前後の空白を除いて 1〜100 文字。重複は 409) | 201 Folder (末尾に追加) |
 | PATCH | /folders/{id} | ○ | `{"name"}` | 200 Folder |
 | DELETE | /folders/{id} | ○ | - | 204 (中の購読は未分類へ) |
 | PUT | /folders/order | ○ | `{"folder_ids": ["uuid", ...]}` (ユーザーの全フォルダを過不足なく) | 204 |
 | PUT | /folders/{id}/subscriptions/order | ○ | `{"subscription_ids": [...]}` (そのフォルダの全購読を過不足なく)。`{id}` に `none` で未分類 | 204 |
 | GET | /subscriptions | ○ | - | 200 `{"items": [Subscription]}` |
 | POST | /subscriptions | ○ | `{"url", "folder_id"?, "title_override"?}` | 201 Subscription |
-| PATCH | /subscriptions/{id} | ○ | `{"title_override"?, "folder_id"?}` (`folder_id: ""` で未分類へ) | 200 Subscription |
+| PATCH | /subscriptions/{id} | ○ | `{"title_override"?, "folder_id"?}` (`folder_id: ""` で未分類へ。移動先では末尾に並ぶ) | 200 Subscription |
 | DELETE | /subscriptions/{id} | ○ | - | 204 |
 
 Menu:
@@ -148,7 +156,9 @@ POST /subscriptions の挙動:
 1. `url` を取得。フィードとして解析できればそれを購読。
 2. HTML なら `<link rel="alternate">` からフィードを探す。1 件ならそれを購読。複数なら 409 で `details` にフィード URL 一覧を返す (クライアントは 1 つ選んで再送)。0 件なら 422。
 3. 購読時に初回取得を行い、記事を保存してから返す (タイムアウト 30 秒)。
-4. 購読済みなら 409。
+4. 購読済みなら 409 (`details` なし)。
+
+409 の区別: `details` があれば複数フィード検出、無ければ購読済み。
 
 ### 3.3 記事
 
@@ -157,7 +167,7 @@ POST /subscriptions の挙動:
 | GET | /entries | ○ | クエリ下記 | 200 `{"items": [Entry], "next_cursor": "string or null"}` |
 | GET | /entries/{id} | ○ | - | 200 EntryDetail |
 | PUT | /entries/state | ○ | `{"items": [{"entry_id", "is_read"?, "is_starred"?}]}` (最大 500 件) | 204 |
-| POST | /entries/mark-all-read | ○ | `{"feed_id"?, "folder_id"?, "before"}` (`folder_id: "none"` で未分類。両方省略で全件) | 200 `{"updated": 42}` |
+| POST | /entries/mark-all-read | ○ | `{"feed_id"?, "folder_id"?, "before"}` (`folder_id: "none"` で未分類。両方省略で全件。`published_at` が `before` 以下の記事が対象) | 200 `{"updated": 42}` |
 | GET | /unread-count | ○ | - | 200 `{"unread": 120}` |
 
 GET /entries のクエリ: `status=unread|starred|all` (既定 unread)、`feed_id`、`folder_id` (`none` で未分類)、`cursor`、`limit` (1〜100、既定 50)。並び順は `published_at` 降順、同時刻は `id` 降順。
@@ -179,7 +189,7 @@ GET /sync?since=<RFC3339> (省略時は初回同期)
 | states | `since` 以降に変更された既読・スター状態 |
 | has_more / next_cursor | entries が 1000 件を超える場合 `has_more: true` と `next_cursor` を返す (それ以外は `next_cursor: null`)。クライアントは同じ `since` に `cursor=<next_cursor>` を付けて続きを取る |
 
-クライアントは `has_more: false` を受け取った時の `server_time` を次回の `since` に保存する。
+クライアントは `has_more: false` を受け取った時の `server_time` を次回の `since` に保存する。`server_time` は応答時刻の 30 秒前を返す (処理中のトランザクションで書かれた行を取りこぼさないため)。そのため同じ記事・状態を 2 回受け取ることがあり、クライアントは upsert する。
 
 ### 3.5 OPML
 
@@ -198,11 +208,13 @@ GET /sync?since=<RFC3339> (省略時は初回同期)
 | POST | /recommendations/{id}/subscribe | ○ | `{"folder_id"?}` | 201 Subscription |
 | POST | /recommendations/{id}/dismiss | ○ | - | 204 |
 | POST | /recommendations/{id}/later | ○ | - | 204 |
-| POST | /recommendations/refresh | ○ | - | 202 `{"queued": true}`。直近 1 時間に実行済みなら 429 |
+| POST | /recommendations/refresh | ○ | - | 202 `{"queued": true}`。直近 1 時間に実行が要求されていた (定期実行を含む) か、未完了の実行があれば 429 |
 | GET | /interests | ○ | - | 200 `{"items": [InterestTerm]}` (mode=pinned → auto (weight 降順) → excluded) |
 | PUT | /interests/{term} | ○ | `{"mode"}` (`{term}` は URL エンコード) | 200 InterestTerm |
 
 手動更新は `discovery_runs` に `status=queued` の行を作るだけで、fetcher が 1 分毎に拾って実行する。
+
+Mastodon インスタンスが 404 等を返した場合の警告は API では返さない (`discovery_runs.error` に記録するのみ)。
 
 ### 3.7 管理者
 
