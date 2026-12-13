@@ -84,8 +84,10 @@ class AuthViewModel @Inject constructor(
     private fun mapFailure(mode: AuthMode, error: DataError): AuthFailure = when {
         // 401 on login: wrong e-mail or password (same answer for both, design 4.2).
         error is DataError.Unauthorized && mode == AuthMode.LOGIN -> AuthFailure.BadCredentials
-        // 409 on register: invite code used / expired, or the e-mail cannot be registered (docs/api.md 1.1).
-        error is DataError.Http && mode == AuthMode.REGISTER && error.status == 409 -> AuthFailure.InvalidInvite
+        // Register (docs/api.md 3.1): 422 for an invalid / expired / e-mail-bound invite code,
+        // 409 for a used code or an already registered e-mail. Password rules are checked before sending.
+        error is DataError.Http && mode == AuthMode.REGISTER && (error.status == 409 || error.status == 422) ->
+            AuthFailure.InvalidInvite
         else -> AuthFailure.Other(error)
     }
 }

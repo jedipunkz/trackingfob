@@ -89,7 +89,9 @@ class SettingsViewModel @Inject constructor(
                 is DataResult.Success -> SettingsMessage.PasswordChanged
                 is DataResult.Failure -> {
                     val error = result.error
-                    if (error == DataError.Unauthorized || (error is DataError.Http && error.status == 401)) {
+                    // docs/api.md 3.1: a wrong current password is 422. The new password
+                    // was already checked by PasswordRules, so 422 means the current one.
+                    if (error is DataError.Http && error.status == 422) {
                         SettingsMessage.WrongCurrentPassword
                     } else {
                         SettingsMessage.Failed(error)
