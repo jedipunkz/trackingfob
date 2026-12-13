@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"os"
 	"time"
+	"uuid"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 )
 
 // clockSkew is the accepted clock difference when validating tokens.
@@ -171,11 +171,11 @@ func (ks *KeySet) Verify(token string) (uuid.UUID, error) {
 		jwt.WithTimeFunc(ks.now),
 	)
 	if err != nil {
-		return uuid.Nil, ErrInvalidToken
+		return uuid.Nil(), ErrInvalidToken
 	}
 	id, err := uuid.Parse(claims.Subject)
 	if err != nil {
-		return uuid.Nil, ErrInvalidToken
+		return uuid.Nil(), ErrInvalidToken
 	}
 	return id, nil
 }

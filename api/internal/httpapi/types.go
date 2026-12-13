@@ -2,8 +2,7 @@ package httpapi
 
 import (
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/jedipunkz/trackingfob/api/internal/db"
 )

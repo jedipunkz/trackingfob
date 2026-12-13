@@ -7,8 +7,7 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/jedipunkz/trackingfob/api/internal/db"
 )

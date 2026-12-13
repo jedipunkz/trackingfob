@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/google/uuid"
 
 	"github.com/jedipunkz/trackingfob/api/internal/db"
 	"github.com/jedipunkz/trackingfob/api/internal/feed"
@@ -426,27 +426,27 @@ func (s *Server) subscribe(ctx context.Context, uid uuid.UUID, rawURL string, fo
 	if folderID != nil {
 		if _, err := s.q.GetFolder(ctx, db.GetFolderParams{ID: *folderID, UserID: uid}); err != nil {
 			if isNoRows(err) {
-				return uuid.Nil, notFound("folder")
+				return uuid.Nil(), notFound("folder")
 			}
-			return uuid.Nil, s.internalError(ctx, err)
+			return uuid.Nil(), s.internalError(ctx, err)
 		}
 	}
 	norm, err := feed.NormalizeURL(rawURL)
 	if err != nil {
-		return uuid.Nil, huma.Error422UnprocessableEntity(err.Error())
+		return uuid.Nil(), huma.Error422UnprocessableEntity(err.Error())
 	}
 	// A feed that is already known and fetched is subscribed without fetching.
 	if f, err := s.q.GetFeedByURL(ctx, norm); err == nil && f.LastFetchedAt != nil {
 		return s.createSubscriptionRow(ctx, s.q, uid, f.ID, folderID, title)
 	} else if err != nil && !isNoRows(err) {
-		return uuid.Nil, s.internalError(ctx, err)
+		return uuid.Nil(), s.internalError(ctx, err)
 	}
 
 	fctx, cancel := context.WithTimeout(ctx, subscribeTimeout)
 	defer cancel()
 	r, err := s.feeds.Resolve(fctx, norm)
 	if err != nil {
-		return uuid.Nil, s.resolveError(ctx, err)
+		return uuid.Nil(), s.resolveError(ctx, err)
 	}
 	var subID uuid.UUID
 	err = s.tx(ctx, func(q *db.Queries) error {
@@ -462,7 +462,7 @@ func (s *Server) subscribe(ctx context.Context, uid uuid.UUID, rawURL string, fo
 		return err
 	})
 	if err != nil {
-		return uuid.Nil, s.apiError(ctx, err)
+		return uuid.Nil(), s.apiError(ctx, err)
 	}
 	return subID, nil
 }
@@ -470,10 +470,10 @@ func (s *Server) subscribe(ctx context.Context, uid uuid.UUID, rawURL string, fo
 func (s *Server) createSubscriptionRow(ctx context.Context, q *db.Queries, uid, feedID uuid.UUID, folderID *uuid.UUID, title *string) (uuid.UUID, error) {
 	id, err := q.CreateSubscription(ctx, db.CreateSubscriptionParams{UserID: uid, FeedID: feedID, FolderID: folderID, TitleOverride: title})
 	if isNoRows(err) {
-		return uuid.Nil, errAlreadySubscribed
+		return uuid.Nil(), errAlreadySubscribed
 	}
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil(), err
 	}
 	return id, nil
 }

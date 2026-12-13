@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/google/uuid"
 
 	"github.com/jedipunkz/trackingfob/api/internal/auth"
 	"github.com/jedipunkz/trackingfob/api/internal/db"
@@ -93,7 +93,7 @@ func (s *Server) issueTokens(ctx context.Context, q *db.Queries, u db.User, fami
 	if err != nil {
 		return nil, err
 	}
-	fam := uuid.Must(uuid.NewV7())
+	fam := uuid.NewV7()
 	if family != nil {
 		fam = *family
 	}

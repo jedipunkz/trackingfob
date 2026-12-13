@@ -2,8 +2,7 @@ package discovery
 
 import (
 	"sort"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/jedipunkz/trackingfob/api/internal/feed"
 )

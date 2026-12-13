@@ -13,8 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/jedipunkz/trackingfob/api/internal/auth"
 	"github.com/jedipunkz/trackingfob/api/internal/db"

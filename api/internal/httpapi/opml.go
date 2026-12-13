@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/jedipunkz/trackingfob/api/internal/db"
 	"github.com/jedipunkz/trackingfob/api/internal/feed"
