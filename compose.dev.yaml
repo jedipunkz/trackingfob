@@ -1,8 +1,19 @@
 # Local development overrides.
 # Usage: docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+# caddy and backup only start with --profile prod, so no .env is needed here.
 services:
+  caddy:
+    profiles: ["prod"]
+
+  backup:
+    profiles: ["prod"]
+
   api:
     ports:
       - "127.0.0.1:8080:8080"
+    environment:
+      LOG_LEVEL: debug
+
+  fetcher:
     environment:
       LOG_LEVEL: debug

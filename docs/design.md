@@ -640,22 +640,17 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 | サービス | イメージ | 公開ポート | ボリューム | 備考 |
 |---|---|---|---|---|
 | postgres | postgres:19 | なし (内部ネットワークのみ) | `pgdata` | パスワードは secret `db_password` |
-| caddy | caddy:2 | 80/tcp, 443/tcp, 443/udp | `caddy_data` (証明書), `caddy_config` | 7.3.2 |
+| caddy | caddy:2.11 | 80/tcp, 443/tcp, 443/udp | `caddy_data` (証明書), `caddy_config` | 7.3.2 |
 | api | 自前ビルド (`trackingfob-server`) | なし (caddy からのみ到達) | なし | 起動時に goose で未適用マイグレーションを適用。secrets: `db_password`, `jwt_signing_key` |
 | fetcher | 自前ビルド (`trackingfob-fetcher`) | なし | なし | 外向き通信のみ。secret: `db_password` |
+| backup | postgres:19 | なし | `BACKUP_DIR` を `/backups` にバインド | `deploy/backup.sh` を実行。7.3.3 |
 
 - API / fetcher は同一 Dockerfile (multi-stage、`CGO_ENABLED=0` の静的バイナリ、実行イメージは distroless/static、非 root ユーザー) で 2 バイナリをビルドし、`docker compose up -d --build` でサーバー上でビルドする。
 - 全サービス `restart: unless-stopped`、postgres に healthcheck を設定し api / fetcher は `depends_on: condition: service_healthy`。
-- ネットワークを 2 つに分ける: `edge` (caddy, api) と `backend` (api, fetcher, postgres)。理由: caddy から postgres に到達できないようにする。fetcher は外向き通信のため `backend` に加えデフォルトの外向き経路を持つ。
-- ローカル開発は `compose.yaml` + `compose.dev.yaml` を重ねて起動 (postgres のポート公開等)。
-- 初期セットアップ手順 (予定):
-  1. `secrets/db_password` にランダム文字列を書く。
-  2. `openssl genpkey -algorithm ed25519 -out secrets/jwt_signing_key.pem` で署名鍵を作る。
-  3. `.env` に `PUBLIC_HOSTNAME=<自宅サーバーのドメイン>` と `ACME_EMAIL=<証明書通知用メール>` を書く。
-  4. ルーターで 80/tcp, 443/tcp, 443/udp をサーバーへ転送する。
-  5. `docker compose up -d --build` で起動する。
-  6. `curl -I https://<PUBLIC_HOSTNAME>/api/v1/healthz` で 200 と有効な証明書を確認する。
-  7. `docker compose exec api trackingfob-server admin create --email <email>` で初代管理者を作る。
+- ネットワークを 3 つに分ける: `edge` (caddy, api)、`backend` (api, fetcher, backup, postgres。`internal: true` で外部経路なし)、`egress` (fetcher の外向き通信用)。理由: caddy から postgres に到達できないようにし、外部へ出られるのを caddy と fetcher に限る。
+- `edge` のサブネットは固定 (既定 `172.30.0.0/24`、`.env` の `EDGE_SUBNET` で変更可) とし、api の `TRUSTED_PROXY_CIDRS` に同じ値を渡す。理由: caddy の `X-Forwarded-For` のみを信頼するため。
+- ローカル開発は `compose.yaml` + `compose.dev.yaml` を重ねて起動する。dev では api を `127.0.0.1:8080` に公開し、caddy と backup は profile `prod` に入れて起動しない。
+- 初期セットアップ手順: README.md の「本番起動」を参照。
 
 #### 7.3.2 外部公開
 
@@ -713,8 +708,10 @@ Caddyfile の想定:
 
 自宅サーバーはディスク障害時の復旧手段が無いため追加する。
 
-- 日次で `pg_dump -Fc` を別ディスク (またはサーバー外) に出力、14 世代保持。
-- 実行方式 (ホストの cron / compose 内のバックアップコンテナ) は実装時に決める。
+- compose の `backup` サービス (postgres:19 イメージ) が `deploy/backup.sh` を常駐実行し、毎日 `BACKUP_TIME` (既定 03:30 JST) に `pg_dump -Fc` を `BACKUP_DIR` へ出力、`BACKUP_KEEP` (既定 14) 世代を保持する。
+- コンテナ方式を選んだ理由: ホストの cron 設定が不要で、compose だけで構成が完結するため。
+- `BACKUP_DIR` は別ディスクを指定する。サーバー外への複製は運用側で行う。
+- 復元手順は README.md を参照。
 
 ### 7.4 テスト・CI (GitHub Actions)
 

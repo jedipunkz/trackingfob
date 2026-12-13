@@ -1,5 +1,6 @@
 # Production stack on the home server (docs/design.md 7.3.1).
-# caddy and fetcher are added in later milestones.
+# Settings that differ per host (hostname, mail address, extension origin,
+# backup directory) come from .env, which is not committed. See README.md.
 name: trackingfob
 
 services:
@@ -23,10 +24,55 @@ services:
       timeout: 3s
       retries: 10
 
+  caddy:
+    image: caddy:2.11
+    restart: unless-stopped
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    environment:
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    networks:
+      - edge
+
   api:
     build:
       context: ./api
+    image: trackingfob-api:local
     restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_USER: trackingfob
+      DB_NAME: trackingfob
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      JWT_SIGNING_KEY_FILE: /run/secrets/jwt_signing_key
+      # Only caddy and api are on the edge network, so its subnet is the
+      # set of trusted reverse proxies.
+      TRUSTED_PROXY_CIDRS: ${EDGE_SUBNET:-172.30.0.0/24}
+      # chrome-extension://<extension id>, comma separated if several.
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+    secrets:
+      - db_password
+      - jwt_signing_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - edge
+      - backend
+
+  fetcher:
+    image: trackingfob-api:local
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/trackingfob-fetcher"]
     environment:
       DB_HOST: postgres
       DB_USER: trackingfob
@@ -37,20 +83,55 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # The image is built by the api service.
+      api:
+        condition: service_started
     networks:
-      - edge
+      - backend
+      - egress
+
+  backup:
+    image: postgres:19
+    restart: unless-stopped
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      TZ: Asia/Tokyo
+      PGHOST: postgres
+      PGUSER: trackingfob
+      PGDATABASE: trackingfob
+      BACKUP_TIME: ${BACKUP_TIME:-03:30}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    secrets:
+      - db_password
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      # Put this on another disk (docs/design.md 7.3.3).
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
       - backend
 
 networks:
-  # caddy <-> api
-  edge: {}
-  # api / fetcher <-> postgres. No route to the outside.
+  # caddy <-> api. Fixed subnet so that api can trust caddy's X-Forwarded-For.
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.30.0.0/24}
+  # api / fetcher / backup <-> postgres. No route to the outside.
   backend:
     internal: true
+  # fetcher -> internet (feeds, recommendation sources).
+  egress: {}
 
 volumes:
   pgdata: {}
+  caddy_data: {}
+  caddy_config: {}
 
 secrets:
   db_password:
     file: ./secrets/db_password
+  jwt_signing_key:
+    file: ./secrets/jwt_signing_key.pem
