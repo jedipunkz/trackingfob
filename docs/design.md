@@ -3,7 +3,7 @@
 複数ユーザー対応の RSS リーダー。Rust 製 API サーバーを中心に、Android アプリ (Kotlin) と Web 版 (Chrome 拡張) をクライアントとする。
 
 - ステータス: Draft
-- 最終更新: 2026-12-13 (v2: 未決定事項 7 件を決定)
+- 最終更新: 2026-12-13 (v3: 外部公開方式を Caddy + ポート開放に決定)
 
 ## 1. 目的とスコープ
 
@@ -45,20 +45,22 @@ flowchart LR
   end
   subgraph Server[自宅サーバー / docker compose]
     API[api<br/>Rust / axum]
+    P[caddy<br/>TLS 終端]
     W[fetcher worker<br/>Rust / tokio]
     DB[(PostgreSQL)]
   end
   F[(外部フィード)]
 
-  A -- HTTPS / JSON --> API
-  C -- HTTPS / JSON --> API
+  A -- HTTPS / JSON --> P
+  C -- HTTPS / JSON --> P
+  P -- HTTP --> API
   API --> DB
   W --> DB
   W -- HTTP GET --> F
 ```
 
 - API と fetcher は同一 Cargo workspace の別バイナリ。DB を介してのみ連携し、直接通信しない。
-- 本番は自宅サーバー上の docker compose で api / fetcher / postgres を管理する (7.3)。
+- 本番は自宅サーバー上の docker compose で caddy / api / fetcher / postgres を管理する (7.3)。
 - フィード取得はサーバー側のみで行う。クライアントは外部フィードに直接アクセスしない (理由: 取得の重複排除、クライアントの権限最小化、既読同期の一元化)。
 
 ## 3. リポジトリ構成 (monorepo)
@@ -79,6 +81,8 @@ trackingfob/
 │   └── design.md
 ├── compose.yaml         # 本番 (自宅サーバー): postgres + api + fetcher
 ├── compose.dev.yaml     # ローカル開発用の差分 (ポート公開・ログレベル等)
+├── deploy/
+│   └── Caddyfile        # TLS 終端・リバースプロキシ設定
 └── secrets/             # Docker secrets 実体置き場。.gitignore 対象、コミットしない
 ```
 
@@ -121,6 +125,7 @@ monorepo を選んだ理由: API スキーマ変更とクライアント修正�
 | パスワード変更時 | そのユーザーの refresh トークンを全失効 |
 | ログイン失敗時の応答 | メール不存在とパスワード誤りを同じエラー・同等の処理時間で返す (ユーザー列挙防止) |
 | レート制限 | `/auth/*` に IP 単位 (10 回/分) + アカウント単位 (連続 10 回失敗で 15 分ロック) |
+| クライアント IP の判定 | caddy が付与する `X-Forwarded-For` の右端を使う。接続元が caddy コンテナ以外なら `X-Forwarded-For` を無視する (偽装ヘッダでレート制限を回避させないため) |
 
 OAuth (Google ログイン等) は MVP 外。追加時は `user_identities` テーブルで拡張する。
 
@@ -380,9 +385,11 @@ OkHttp 設定:
 | `alarms` | 未読数の定期取得 |
 | `sidePanel` | サイドパネル表示 |
 | `activeTab` + `scripting` | ユーザー操作時のみ閲覧中ページのフィード検出 (常駐 content script を使わない) |
-| host_permissions: API サーバーの origin のみ | API 通信 |
+| optional_host_permissions: `https://*/*` | 宣言のみ。実際の許可は options page でサーバー URL を保存した時に `chrome.permissions.request` でその origin だけ要求する |
 
 `<all_urls>` は要求しない。理由: 権限最小化とストア審査対策。
+
+API の origin を manifest に直書きしない理由: リポジトリが public のため自宅サーバーのドメインをコミットしない。また URL 変更時に再ビルドを不要にする。
 
 ### 6.4 セキュリティ上の注意
 
@@ -406,7 +413,8 @@ OkHttp 設定:
 | SSRF | 4.6 の IP 制限 |
 | 認証情報 | 秘密値 (DB パスワード・JWT 署名鍵) は Docker secrets。`secrets/` は .gitignore 対象でコミットしない |
 | 招待制 | 招待コードはハッシュ保存・1 回限り・7 日失効 (4.2.1) |
-| 通信 | 本番は HTTPS 必須。Android は cleartext 無効。TLS 終端は 7.3.2 の公開方式で行う |
+| 通信 | 本番は HTTPS 必須。Android は cleartext 無効。TLS 終端は caddy (7.3.2) |
+| ドメイン秘匿 | 自宅サーバーのドメイン名・IP はリポジトリにコミットしない。`.env` (gitignore 対象) の `PUBLIC_HOSTNAME` で渡す |
 | DB 露出 | postgres は compose 内部ネットワークのみ。ホストにポート公開しない |
 | 認可 | すべてのクエリに `user_id` 条件を付け、他ユーザーのデータにアクセス不可 |
 | ブルートフォース | `/auth/*` レート制限 |
@@ -420,28 +428,74 @@ OkHttp 設定:
 | サービス | イメージ | 公開ポート | ボリューム | 備考 |
 |---|---|---|---|---|
 | postgres | postgres:16 | なし (内部ネットワークのみ) | `pgdata` | パスワードは secret `db_password` |
-| api | 自前ビルド (`trackingfob-server`) | 127.0.0.1:8080 のみ | なし | 起動時に `sqlx migrate run`。secrets: `db_password`, `jwt_signing_key` |
+| caddy | caddy:2 | 80/tcp, 443/tcp, 443/udp | `caddy_data` (証明書), `caddy_config` | 7.3.2 |
+| api | 自前ビルド (`trackingfob-server`) | なし (caddy からのみ到達) | なし | 起動時に `sqlx migrate run`。secrets: `db_password`, `jwt_signing_key` |
 | fetcher | 自前ビルド (`trackingfob-fetcher`) | なし | なし | 外向き通信のみ。secret: `db_password` |
 
 - API / fetcher は同一 Dockerfile (multi-stage, distroless) で 2 バイナリをビルドし、`docker compose up -d --build` でサーバー上でビルドする。
 - 全サービス `restart: unless-stopped`、postgres に healthcheck を設定し api / fetcher は `depends_on: condition: service_healthy`。
-- api を 127.0.0.1 にのみバインドする理由: 外部からは 7.3.2 の TLS 終端経由でのみ到達させるため。
+- ネットワークを 2 つに分ける: `edge` (caddy, api) と `backend` (api, fetcher, postgres)。理由: caddy から postgres に到達できないようにする。fetcher は外向き通信のため `backend` に加えデフォルトの外向き経路を持つ。
 - ローカル開発は `compose.yaml` + `compose.dev.yaml` を重ねて起動 (postgres のポート公開等)。
 - 初期セットアップ手順 (予定):
   1. `secrets/db_password` にランダム文字列を書く。
   2. `openssl genpkey -algorithm ed25519 -out secrets/jwt_signing_key.pem` で署名鍵を作る。
-  3. `docker compose up -d --build` で起動する。
-  4. `docker compose exec api trackingfob-server admin create --email <email>` で初代管理者を作る。
+  3. `.env` に `PUBLIC_HOSTNAME=<自宅サーバーのドメイン>` と `ACME_EMAIL=<証明書通知用メール>` を書く。
+  4. ルーターで 80/tcp, 443/tcp, 443/udp をサーバーへ転送する。
+  5. `docker compose up -d --build` で起動する。
+  6. `curl -I https://<PUBLIC_HOSTNAME>/api/v1/healthz` で 200 と有効な証明書を確認する。
+  7. `docker compose exec api trackingfob-server admin create --email <email>` で初代管理者を作る。
 
 #### 7.3.2 外部公開
 
-外出先の Android と Chrome 拡張から HTTPS で到達できる必要がある。方式は未決定 (9 章 #8)。
+Caddy + ポート開放で公開する。
 
-| 候補 | 内容 | ルーター設定 | 備考 |
-|---|---|---|---|
-| Cloudflare Tunnel | `cloudflared` コンテナを compose に追加 | 不要 (ポート開放なし) | ドメインを Cloudflare 管理にする必要あり |
-| Caddy + ポート開放 | Caddy コンテナで Let's Encrypt 証明書取得 | 443 開放 + DDNS | グローバル IP が必要 (CGNAT 環境では不可) |
-| Tailscale | 端末を tailnet に参加させる | 不要 | インターネットに公開しない。Chrome 拡張の host_permissions は tailnet のホスト名 |
+選定理由: グローバル IP があり、ドメインの名前解決も済んでいるため追加サービス無しで成立する。Cloudflare Tunnel はドメインを Cloudflare 管理に移す必要があり、Tailscale は全クライアント端末に Tailscale が必要になる。
+
+| 項目 | 仕様 |
+|---|---|
+| 証明書 | Let's Encrypt を Caddy が自動取得・更新 (HTTP-01 / TLS-ALPN-01)。80/tcp は ACME と HTTPS へのリダイレクトのみに使う |
+| ルーター転送 | 80/tcp, 443/tcp, 443/udp (HTTP/3) → 自宅サーバー |
+| 転送先 | `/api/*` のみ `api:8080` へ reverse_proxy。それ以外は 404 |
+| `/admin/*` | 公開側でも到達可能 (管理者は外出先の Chrome 拡張から招待コードを発行するため)。認可は API 側の `is_admin` で行う |
+| レスポンスヘッダ | `Strict-Transport-Security: max-age=31536000`、`X-Content-Type-Options: nosniff`、`Server` ヘッダ削除 |
+| リクエストサイズ | 本文 2 MiB 上限 (OPML インポートを考慮) |
+| アクセスログ | JSON で stdout へ。`Authorization` ヘッダはログに出さない (Caddy 既定で redact) |
+| 設定ファイル | `deploy/Caddyfile` をコミット。ホスト名は `{$PUBLIC_HOSTNAME}` で `.env` から読む |
+
+Caddyfile の想定:
+
+```
+{
+	email {$ACME_EMAIL}
+}
+
+{$PUBLIC_HOSTNAME} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	request_body {
+		max_size 2MB
+	}
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		respond 404
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+```
+
+注意点:
+
+- グローバル IP が動的な場合、IP 変更時に DNS レコードを更新する仕組み (DDNS) が必要。現在の名前解決が DDNS か固定 IP かは未確認。
+- 80/443 を開放するため、サーバー上で caddy 以外のサービスを 80/443 で待ち受けない。
 
 #### 7.3.3 バックアップ
 
@@ -483,10 +537,11 @@ OkHttp 設定:
 | 5 | 新規ユーザー登録 | 招待制 | 4.2.1 |
 | 6 | 記事保持期間 | 180 日 + フィード毎 2,000 件上限、スター付きは無期限 | 4.3.1 |
 | 7 | JWT 署名方式 | EdDSA (Ed25519) | 4.2 |
+| 8 | 外部公開方式 | Caddy + ポート開放 (Let's Encrypt) | 7.3.2 |
+| 9 | 公開用ドメイン | 取得・名前解決済みのドメインを使う。リポジトリには書かず `.env` で渡す | 7.3.2 |
 
 ### 9.2 未決定事項
 
 | # | 項目 | 候補 |
 |---|---|---|
-| 8 | 自宅サーバーの外部公開方式 | Cloudflare Tunnel / Caddy + ポート開放 / Tailscale (7.3.2) |
-| 9 | 公開用ドメイン | 所有ドメインの有無を確認 (#8 で Cloudflare Tunnel か Caddy を選ぶ場合に必要) |
+なし。
