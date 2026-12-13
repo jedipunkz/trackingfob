@@ -330,6 +330,9 @@ func TestErrorFormat(t *testing.T) {
 		t.Fatal(string(r.body))
 	}
 	e.must(422, e.do("GET", "/entries?limit=1000", admin.Access, nil))
+	if errCode(t, e.must(404, e.do("GET", "/no-such-endpoint", admin.Access, nil))) != "not_found" {
+		t.Fatal("unknown path")
+	}
 	r = e.must(404, e.do("GET", "/entries/999999", admin.Access, nil))
 	if errCode(t, r) != "not_found" {
 		t.Fatal(string(r.body))
@@ -391,7 +394,9 @@ func TestReaderFlow(t *testing.T) {
 		sub["site_url"] != "https://site.example/" || sub["last_fetched_at"] == nil || sub["last_error"] != nil || sub["title_override"] != nil {
 		t.Fatalf("subscription = %v", sub)
 	}
-	e.must(409, e.do("POST", "/subscriptions", tok, map[string]any{"url": e.feeds.URL + "/feed.xml"}))
+	if code := errCode(t, e.must(409, e.do("POST", "/subscriptions", tok, map[string]any{"url": e.feeds.URL + "/feed.xml"}))); code != "conflict" {
+		t.Fatalf("already subscribed code = %s", code)
+	}
 	atom := e.must(201, e.do("POST", "/subscriptions", tok, map[string]any{"url": e.feeds.URL + "/page", "title_override": "My Atom"})).json(t)
 	if atom["title"] != "My Atom" || atom["folder_id"] != nil || atom["feed_url"] != e.feeds.URL+"/atom.xml" {
 		t.Fatalf("atom subscription = %v", atom)

@@ -415,8 +415,10 @@ func (s *Server) subscription(ctx context.Context, uid, id uuid.UUID) (*subscrip
 	return &subscriptionOutput{Body: toSubscription(db.ListSubscriptionsRow(r), counts[id])}, nil
 }
 
-// errAlreadySubscribed is returned by subscribe when the user already has the feed.
-var errAlreadySubscribed = huma.Error409Conflict("already subscribed to this feed")
+// errAlreadySubscribed is returned by subscribe when the user already has the
+// feed. It is built with NewError directly: package-level variables are
+// initialized before init() replaces huma.NewError.
+var errAlreadySubscribed = NewError(http.StatusConflict, "already subscribed to this feed")
 
 // subscribe implements POST /subscriptions: resolve the URL to a feed, fetch
 // it and create the subscription.

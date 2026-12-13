@@ -124,6 +124,13 @@ func New(version string, deps Deps) (http.Handler, huma.API) {
 	s.registerRecommendations()
 	s.registerAdmin()
 
+	// Unknown paths get the JSON error format instead of net/http's text.
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"no such endpoint"}}`))
+	})
+
 	var h http.Handler = mux
 	h = corsMiddleware(deps.CORSAllowedOrigins, h)
 	h = logMiddleware(deps.Logger, h)
