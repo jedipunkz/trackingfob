@@ -1,9 +1,9 @@
 # trackingfob 設計書
 
-複数ユーザー対応の RSS リーダー。Rust 製 API サーバーを中心に、Android アプリ (Kotlin) と Web 版 (Chrome 拡張) をクライアントとする。
+複数ユーザー対応の RSS リーダー。Go 製 API サーバーを中心に、Android アプリ (Kotlin) と Web 版 (Chrome 拡張) をクライアントとする。
 
 - ステータス: Draft
-- 最終更新: 2026-12-13 (v3: 外部公開方式を Caddy + ポート開放に決定)
+- 最終更新: 2026-12-13 (v4: API / fetcher の実装言語を Rust から Go に変更)
 
 ## 1. 目的とスコープ
 
@@ -44,9 +44,9 @@ flowchart LR
     C[Chrome extension<br/>MV3 / TypeScript]
   end
   subgraph Server[自宅サーバー / docker compose]
-    API[api<br/>Rust / axum]
+    API[api<br/>Go / net/http + huma]
     P[caddy<br/>TLS 終端]
-    W[fetcher worker<br/>Rust / tokio]
+    W[fetcher worker<br/>Go]
     DB[(PostgreSQL)]
   end
   F[(外部フィード)]
@@ -59,7 +59,7 @@ flowchart LR
   W -- HTTP GET --> F
 ```
 
-- API と fetcher は同一 Cargo workspace の別バイナリ。DB を介してのみ連携し、直接通信しない。
+- API と fetcher は同一 Go モジュールの別バイナリ。DB を介してのみ連携し、直接通信しない。
 - 本番は自宅サーバー上の docker compose で caddy / api / fetcher / postgres を管理する (7.3)。
 - フィード取得はサーバー側のみで行う。クライアントは外部フィードに直接アクセスしない (理由: 取得の重複排除、クライアントの権限最小化、既読同期の一元化)。
 
@@ -67,13 +67,22 @@ flowchart LR
 
 ```
 trackingfob/
-├── api/                 # Rust Cargo workspace
-│   ├── crates/
-│   │   ├── core/        # ドメインモデル・DB アクセス (sqlx)
-│   │   ├── server/      # HTTP API (axum) バイナリ
-│   │   └── fetcher/     # フィード取得ワーカー バイナリ
-│   ├── migrations/      # sqlx migrations
-│   └── Cargo.toml
+├── api/                 # Go モジュール
+│   ├── cmd/
+│   │   ├── server/      # HTTP API バイナリ (trackingfob-server)
+│   │   └── fetcher/     # フィード取得ワーカー バイナリ (trackingfob-fetcher)
+│   ├── internal/
+│   │   ├── auth/        # パスワード・JWT・招待コード
+│   │   ├── config/      # 環境変数・secrets 読み込み
+│   │   ├── db/          # sqlc 生成コード
+│   │   ├── httpapi/     # huma ハンドラ・ミドルウェア
+│   │   ├── feed/        # 取得・解析・サニタイズ
+│   │   └── retention/   # 記事保持バッチ
+│   ├── db/
+│   │   ├── migrations/  # goose SQL マイグレーション (バイナリに embed)
+│   │   └── queries/     # sqlc 用 SQL
+│   ├── sqlc.yaml
+│   └── go.mod
 ├── android/             # Gradle プロジェクト
 ├── extension/           # Chrome 拡張 (Vite + TypeScript)
 ├── openapi/             # 生成された openapi.json
@@ -88,25 +97,28 @@ trackingfob/
 
 monorepo を選んだ理由: API スキーマ変更とクライアント修正を 1 PR で扱えるため。
 
-## 4. API サーバー (Rust)
+## 4. API サーバー (Go)
 
 ### 4.1 技術選定
 
 | 用途 | 採用 | 理由 |
 |---|---|---|
-| HTTP フレームワーク | axum | tokio/tower エコシステムとの統合、ミドルウェアの再利用性 |
-| 非同期ランタイム | tokio | axum / reqwest / sqlx の前提 |
+| Go バージョン | 最新安定版を `go.mod` の `go` / `toolchain` で固定 | ビルド環境差をなくす |
+| HTTP サーバー | 標準 `net/http` (ServeMux のパスパターン) | 外部フレームワーク不要。依存を減らす |
+| API 定義 / OpenAPI | huma v2 (net/http アダプタ) | Go の型からリクエスト検証と OpenAPI 3.1 を生成できる (コード起点) |
 | DB | PostgreSQL 16 | 複数ユーザー・並行書き込み・JSONB |
-| DB アクセス | sqlx (コンパイル時クエリ検査) | ORM を挟まず SQL を明示できる |
-| マイグレーション | sqlx migrate | sqlx と同一ツールで完結 |
-| フィード解析 | feed-rs | RSS 0.9x/1.0/2.0, Atom, JSON Feed を 1 つで扱える |
-| HTTP クライアント | reqwest (rustls) | OpenSSL 依存を避ける |
-| HTML サニタイズ | ammonia | 記事本文の XSS 対策 |
-| パスワードハッシュ | argon2 (argon2id) | 現行推奨アルゴリズム |
-| JWT | jsonwebtoken (EdDSA / Ed25519) | アクセストークン発行・検証 |
-| OpenAPI | utoipa | ハンドラ定義からスキーマ生成、クライアント生成に利用 |
-| ログ / トレース | tracing + tracing-subscriber | 構造化ログ |
-| 設定 | 環境変数 (figment) | 通常設定は環境変数。秘密値は Docker secrets のファイルを `*_FILE` 環境変数でパス指定して読む (環境変数に秘密値を直接入れない: `docker inspect` で見えるため) |
+| DB ドライバ | pgx v5 (pgxpool) | PostgreSQL 専用で高機能・高速 |
+| クエリ | sqlc | SQL を書いて型付き Go コードを生成。ORM を挟まず、SQL の誤りを生成時に検出 |
+| マイグレーション | goose (SQL ファイルを `embed` でバイナリに同梱) | 起動時に適用でき、イメージに SQL ファイルを別途置かなくて済む |
+| フィード解析 | gofeed | RSS 0.9x/1.0/2.0, Atom, JSON Feed を 1 つで扱える |
+| HTTP クライアント | 標準 `net/http` + `net.Dialer.Control` で接続先 IP 検査 | SSRF 対策を接続時点で行える (4.6) |
+| HTML サニタイズ | bluemonday (UGCPolicy を基に調整) | 記事本文の XSS 対策 |
+| パスワードハッシュ | `golang.org/x/crypto/argon2` (argon2id) | 現行推奨アルゴリズム |
+| JWT | golang-jwt/jwt v5 (EdDSA / Ed25519) | アクセストークン発行・検証 |
+| レート制限 | `golang.org/x/time/rate` (IP・アカウント単位のトークンバケット) | 単一プロセスで足りるため外部ストア不要 |
+| ログ | 標準 `log/slog` (JSON 出力) | 標準ライブラリで構造化ログ |
+| 静的解析 | golangci-lint (govet, staticcheck, errcheck, gosec 等) | 型の弱さを解析で補う |
+| 設定 | 環境変数 (caarlos0/env) | 通常設定は環境変数。秘密値は Docker secrets のファイルを `*_FILE` 環境変数でパス指定して読む (環境変数に秘密値を直接入れない: `docker inspect` で見えるため) |
 
 ### 4.2 認証
 
@@ -239,8 +251,8 @@ erDiagram
 
 1. `next_fetch_at <= now()` のフィードを `SELECT ... FOR UPDATE SKIP LOCKED` で N 件取得 (複数ワーカーで並行可能にするため)。
 2. 条件付き GET (`If-None-Match` / `If-Modified-Since`)。304 なら `next_fetch_at` のみ更新。
-3. feed-rs で解析し、`(feed_id, guid)` で upsert。guid が無い記事は URL、URL も無ければ title+published のハッシュを guid とする。
-4. 本文を ammonia でサニタイズして保存。
+3. gofeed で解析し、`(feed_id, guid)` で upsert。guid が無い記事は URL、URL も無ければ title+published のハッシュを guid とする。
+4. 本文を bluemonday でサニタイズして保存。
 5. 失敗時は `error_count` を加算し、指数バックオフ (上限 24 時間)。
 6. 購読者が 0 になったフィードは取得対象から外す。
 
@@ -250,11 +262,11 @@ erDiagram
 
 | 対策 | 内容 |
 |---|---|
-| SSRF 防止 | 名前解決後の IP がプライベート / ループバック / リンクローカル / メタデータ (169.254.169.254) なら拒否。リダイレクト先にも適用 |
+| SSRF 防止 | `net.Dialer.Control` で接続直前の IP を検査し、プライベート / ループバック / リンクローカル / メタデータ (169.254.169.254) なら拒否。接続時点で検査するため DNS 再バインドとリダイレクト先にも効く |
 | サイズ上限 | レスポンス 10 MiB で打ち切り |
 | タイムアウト | 接続 10 秒 / 全体 30 秒 |
 | リダイレクト | 最大 5 回。301 の場合は `feeds.url` を更新 |
-| 並行数 | 全体 32、同一ホスト 2 |
+| 並行数 | 全体 32、同一ホスト 2 (goroutine + セマフォ) |
 | User-Agent | `trackingfob/<version> (+<プロジェクトURL>)` |
 
 ## 5. Android アプリ (Kotlin)
@@ -401,7 +413,7 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 
 ### 7.1 API スキーマ共有
 
-- utoipa で `openapi/openapi.json` を生成してコミットする。
+- huma で `openapi/openapi.json` を生成してコミットする (`trackingfob-server openapi > ../openapi/openapi.json`)。CI で生成結果とコミット内容の差分が無いことを検査する。
 - Android: 手書き (5.4)。`openapi.json` は DTO を書く際の参照元。
 - Chrome 拡張: openapi-typescript で型のみ生成。
 
@@ -409,7 +421,7 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 
 | 項目 | 対応 |
 |---|---|
-| XSS | 本文をサーバーで ammonia サニタイズ。クライアントでも JS 無効表示 |
+| XSS | 本文をサーバーで bluemonday サニタイズ。クライアントでも JS 無効表示 |
 | SSRF | 4.6 の IP 制限 |
 | 認証情報 | 秘密値 (DB パスワード・JWT 署名鍵) は Docker secrets。`secrets/` は .gitignore 対象でコミットしない |
 | 招待制 | 招待コードはハッシュ保存・1 回限り・7 日失効 (4.2.1) |
@@ -429,10 +441,10 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 |---|---|---|---|---|
 | postgres | postgres:16 | なし (内部ネットワークのみ) | `pgdata` | パスワードは secret `db_password` |
 | caddy | caddy:2 | 80/tcp, 443/tcp, 443/udp | `caddy_data` (証明書), `caddy_config` | 7.3.2 |
-| api | 自前ビルド (`trackingfob-server`) | なし (caddy からのみ到達) | なし | 起動時に `sqlx migrate run`。secrets: `db_password`, `jwt_signing_key` |
+| api | 自前ビルド (`trackingfob-server`) | なし (caddy からのみ到達) | なし | 起動時に goose で未適用マイグレーションを適用。secrets: `db_password`, `jwt_signing_key` |
 | fetcher | 自前ビルド (`trackingfob-fetcher`) | なし | なし | 外向き通信のみ。secret: `db_password` |
 
-- API / fetcher は同一 Dockerfile (multi-stage, distroless) で 2 バイナリをビルドし、`docker compose up -d --build` でサーバー上でビルドする。
+- API / fetcher は同一 Dockerfile (multi-stage、`CGO_ENABLED=0` の静的バイナリ、実行イメージは distroless/static、非 root ユーザー) で 2 バイナリをビルドし、`docker compose up -d --build` でサーバー上でビルドする。
 - 全サービス `restart: unless-stopped`、postgres に healthcheck を設定し api / fetcher は `depends_on: condition: service_healthy`。
 - ネットワークを 2 つに分ける: `edge` (caddy, api) と `backend` (api, fetcher, postgres)。理由: caddy から postgres に到達できないようにする。fetcher は外向き通信のため `backend` に加えデフォルトの外向き経路を持つ。
 - ローカル開発は `compose.yaml` + `compose.dev.yaml` を重ねて起動 (postgres のポート公開等)。
@@ -508,7 +520,7 @@ Caddyfile の想定:
 
 | 対象 | ジョブ |
 |---|---|
-| api | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` (postgres サービスコンテナ使用) |
+| api | `gofmt -l` 差分なし, `golangci-lint run`, `sqlc diff`, `go test -race ./...` (postgres サービスコンテナ使用), openapi.json の差分検査 |
 | android | `./gradlew lint test` |
 | extension | `npm run lint`, `npm run typecheck`, `npm test` (vitest) |
 
@@ -539,6 +551,7 @@ Caddyfile の想定:
 | 7 | JWT 署名方式 | EdDSA (Ed25519) | 4.2 |
 | 8 | 外部公開方式 | Caddy + ポート開放 (Let's Encrypt) | 7.3.2 |
 | 9 | 公開用ドメイン | 取得・名前解決済みのドメインを使う。リポジトリには書かず `.env` で渡す | 7.3.2 |
+| 10 | API / fetcher の実装言語 | Go (当初案の Rust から変更) | 4.1 |
 
 ### 9.2 未決定事項
 
