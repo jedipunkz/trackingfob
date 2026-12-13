@@ -11,7 +11,8 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "e2e": "node tests/e2e/smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
