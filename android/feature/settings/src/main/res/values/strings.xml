@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">設定</string>
+    <string name="settings_open_menu">メニューを開く</string>
+    <string name="settings_saved">保存しました。</string>
+    <string name="settings_cancel">キャンセル</string>
+    <string name="settings_retry">再試行</string>
+    <string name="settings_enable">有効にする</string>
+    <string name="settings_change">変更</string>
+
+    <string name="settings_section_sync">同期</string>
+    <string name="settings_sync_interval">同期間隔</string>
+    <string name="settings_interval_minutes">%1$d 分ごと</string>
+    <string name="settings_interval_hours">%1$d 時間ごと</string>
+
+    <string name="settings_section_recommendations">おすすめ</string>
+    <string name="settings_discovery">おすすめ</string>
+    <string name="settings_discovery_summary">購読中の記事のリンクやブログロールから新しいサイトを提案します。外部に送信される情報はありません。</string>
+    <string name="settings_external_search">外部検索</string>
+    <string name="settings_external_search_summary">Hacker News・Mastodon・はてなブックマークからも候補を探します。</string>
+    <string name="settings_external_search_privacy">外部検索を有効にすると、関心ワードが検索語として Algolia (Hacker News)・はてなブックマーク・指定した Mastodon サーバーに送信されます。記事本文・購読 URL・ユーザー情報は送信しません。除外にした関心ワードは検索語に使いません。</string>
+    <string name="settings_mastodon">Mastodon サーバー</string>
+    <string name="settings_mastodon_unset">未設定 (Mastodon は検索しません)</string>
+    <string name="settings_mastodon_hint">ホスト名 (例: mstdn.jp)。空欄で解除</string>
+    <string name="settings_mastodon_invalid">ホスト名のみを入力してください (例: mstdn.jp)。</string>
+
+    <string name="settings_section_account">アカウント</string>
+    <string name="settings_account">ログイン中のアカウント</string>
+    <string name="settings_server_url">サーバー URL</string>
+    <string name="settings_server_url_message">サーバー URL を変更するにはログアウトし、ログイン画面で新しい URL を入力します。ログアウトしますか？</string>
+    <string name="settings_logout">ログアウト</string>
+    <string name="settings_logout_message">ログアウトします。この端末に保存した記事と未送信の既読・スターの変更は削除されます。</string>
+    <string name="settings_change_password">パスワードを変更</string>
+    <string name="settings_password_current">現在のパスワード</string>
+    <string name="settings_password_new">新しいパスワード</string>
+    <string name="settings_password_confirm">新しいパスワード (確認)</string>
+    <string name="settings_password_mismatch">確認用のパスワードが一致しません。</string>
+    <string name="settings_password_note">%1$d〜%2$d 文字。変更するとすべての端末でログアウトします。</string>
+    <string name="settings_password_rule">パスワードは %1$d〜%2$d 文字にしてください。</string>
+    <string name="settings_password_wrong">現在のパスワードが正しくありません。</string>
+    <string name="settings_password_changed">パスワードを変更しました。新しいパスワードでログインしてください。</string>
+
+    <!-- Invite management (administrators) -->
+    <string name="invites_title">招待管理</string>
+    <string name="invites_create">招待コードを発行</string>
+    <string name="invites_email_hint">メールアドレス (任意。指定するとそのアドレスでのみ登録可)</string>
+    <string name="invites_empty">招待はまだありません。</string>
+    <string name="invites_no_email">(メールアドレス指定なし)</string>
+    <string name="invites_status_active">未使用・期限 %1$s</string>
+    <string name="invites_status_used">使用済み %1$s %2$s</string>
+    <string name="invites_status_expired">期限切れ (%1$s)</string>
+    <string name="invites_status_unknown">状態不明</string>
+    <string name="invites_created_at">発行 %1$s</string>
+    <string name="invites_delete">招待を失効</string>
+    <string name="invites_delete_message">この招待コードを失効させますか？</string>
+    <string name="invites_already_used">この招待はすでに使用されているため失効できません。</string>
+    <string name="invites_created_title">招待コードを発行しました</string>
+    <string name="invites_created_message">このコードは今だけ表示されます。閉じると再表示できません。招待する相手に安全な方法で伝えてください。</string>
+    <string name="invites_code_label">招待コード</string>
+    <string name="invites_copy">コピー</string>
+    <string name="invites_close">閉じる</string>
+</resources>
