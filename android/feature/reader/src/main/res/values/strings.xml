@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_filter_unread">未読</string>
+    <string name="reader_filter_starred">スター</string>
+    <string name="reader_filter_all">すべて</string>
+    <string name="reader_empty_unread">未読の記事はありません。</string>
+    <string name="reader_empty_starred">スター付きの記事はありません。</string>
+    <string name="reader_empty_all">記事はまだありません。</string>
+    <string name="reader_open_menu">メニューを開く</string>
+    <string name="reader_back">戻る</string>
+    <string name="reader_retry">再試行</string>
+    <string name="reader_mark_all_read">すべて既読にする</string>
+    <string name="reader_mark_all_read_message">「%1$s」の記事をすべて既読にしますか？</string>
+    <string name="reader_mark_all_read_confirm">既読にする</string>
+    <string name="reader_marked_all_read">%1$d 件を既読にしました。</string>
+    <string name="reader_mark_read">既読にする</string>
+    <string name="reader_mark_unread">未読に戻す</string>
+    <string name="reader_star">スターを付ける</string>
+    <string name="reader_unstar">スターを外す</string>
+    <string name="reader_starred">スター付き</string>
+    <string name="reader_open_original">元記事を開く</string>
+    <string name="reader_entry_missing">記事が見つかりません。</string>
+    <string name="reader_pending_changes">未送信の変更 %1$d 件 (接続時に送信します)</string>
+</resources>
