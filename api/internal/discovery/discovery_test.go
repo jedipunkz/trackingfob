@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"testing"
@@ -159,14 +160,14 @@ func TestBudget(t *testing.T) {
 	if err := b.Take(ctx, "hn", 50, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Take(ctx, "hn", 50, 0); err != errBudgetExhausted {
+	if err := b.Take(ctx, "hn", 50, 0); !errors.Is(err, errBudgetExhausted) {
 		t.Fatalf("want exhausted, got %v", err)
 	}
 	if err := b.Take(ctx, "hatena", 25, 0); err != nil {
 		t.Fatal(err)
 	}
 	b.Stop("hatena")
-	if err := b.Take(ctx, "hatena", 25, 0); err != errSourceStopped {
+	if err := b.Take(ctx, "hatena", 25, 0); !errors.Is(err, errSourceStopped) {
 		t.Fatalf("want stopped, got %v", err)
 	}
 	// Next JST day resets counters and stops.

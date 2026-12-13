@@ -76,7 +76,7 @@ func LoadServer() (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse environment: %w", err)
 	}
-	if err := cfg.Common.load(); err != nil {
+	if err := cfg.load(); err != nil {
 		return nil, err
 	}
 	for _, s := range cfg.TrustedProxyCIDRs {
@@ -99,7 +99,7 @@ func LoadFetcher() (*Fetcher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse environment: %w", err)
 	}
-	if err := cfg.Common.load(); err != nil {
+	if err := cfg.load(); err != nil {
 		return nil, err
 	}
 	if cfg.FetchConcurrency < 1 || cfg.FetchPerHost < 1 {
