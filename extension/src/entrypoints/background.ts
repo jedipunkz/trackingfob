@@ -21,7 +21,7 @@ export default defineBackground({
 
     const ensureAlarm = async () => {
       const existing = await chrome.alarms.get(BADGE_ALARM);
-      if (!existing) await chrome.alarms.create(BADGE_ALARM, { periodInMinutes: BADGE_PERIOD_MINUTES, delayInMinutes: 0.1 });
+      if (!existing) await chrome.alarms.create(BADGE_ALARM, { periodInMinutes: BADGE_PERIOD_MINUTES });
     };
 
     chrome.runtime.onInstalled.addListener(() => {
