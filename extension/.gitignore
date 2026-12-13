@@ -1,0 +1,10 @@
+node_modules/
+.output/
+.wxt/
+dist/
+stats.html
+*.zip
+.env
+.env.*
+coverage/
+test-results/
