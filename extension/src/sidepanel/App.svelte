@@ -118,6 +118,12 @@
     if (next) open(next);
   }
 
+  // Move focus into the overlay menu when it opens.
+  $effect(() => {
+    if (!overlayOpen) return;
+    queueMicrotask(() => document.querySelector<HTMLElement>('.menu-overlay button')?.focus());
+  });
+
   function onOverlayKeydown(e: KeyboardEvent): void {
     if (e.key === 'Escape') overlayOpen = false;
   }
@@ -168,6 +174,7 @@
           onOpenSettings={openSettings}
           onMenuChange={(m) => (menu = m)}
           onReload={loadMenu}
+          onClose={() => (overlayOpen = false)}
         />
       </div>
     {/if}

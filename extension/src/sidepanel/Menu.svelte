@@ -30,6 +30,8 @@
     onMenuChange: (menu: Menu) => void;
     onReload: () => Promise<void> | void;
     onToggleCollapse?: () => void;
+    /** Set in overlay mode: shows a close button. */
+    onClose?: () => void;
   }
 
   let {
@@ -43,6 +45,7 @@
     onMenuChange,
     onReload,
     onToggleCollapse,
+    onClose,
   }: Props = $props();
 
   let expanded = $state<string[]>([]);
@@ -600,6 +603,9 @@
       <button class:primary={editMode} onclick={() => ((editMode = !editMode), (editingKey = null), (confirmKey = null))} aria-pressed={editMode}>
         {editMode ? '編集を終了' : '編集'}
       </button>
+    {/if}
+    {#if onClose}
+      <button class="icon" title="メニューを閉じる" aria-label="メニューを閉じる" onclick={onClose}><Icon name="close" /></button>
     {/if}
     {#if collapsible}
       <button
