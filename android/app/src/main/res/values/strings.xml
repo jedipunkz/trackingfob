@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">trackingfob</string>
+    <string name="select_entry">記事を選択してください</string>
+    <string name="title_all">すべて</string>
+    <string name="title_starred">スター付き</string>
+    <string name="title_unfiled">未分類</string>
+    <string name="title_entries">記事</string>
+</resources>
