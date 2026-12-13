@@ -3,7 +3,7 @@
 複数ユーザー対応の RSS リーダー。Go 製 API サーバーを中心に、Android アプリ (Kotlin) と Web 版 (Chrome 拡張) をクライアントとする。
 
 - ステータス: Draft
-- 最終更新: 2026-12-13 (v5: 技術調査に基づきバージョン・ライブラリを更新)
+- 最終更新: 2026-12-13 (v6: 左メニュー・フォルダ並べ替え・おすすめ (購読候補提案) を追加)
 
 ## 1. 目的とスコープ
 
@@ -20,12 +20,14 @@
 | 招待コード発行 (管理者) | ○ | - | ○ |
 | フィード購読 (URL 指定) | ○ | ○ | ○ |
 | 閲覧中ページのフィード自動検出・購読 | - | - | ○ |
-| フォルダ分類 | ○ | ○ | ○ |
+| 左メニュー (すべて / スター / おすすめ / フォルダ / 未分類) | - | ○ | ○ |
+| フォルダ分類 (1 階層)・並べ替え | ○ | ○ | ○ |
 | 記事一覧・本文表示 | ○ | ○ | ○ (サイドパネル) |
 | 既読 / 未読 / スター | ○ | ○ | ○ |
 | 未読数バッジ | ○ | - | ○ |
 | オフライン閲覧 | - | ○ | - |
 | OPML インポート / エクスポート | ○ | - | ○ |
+| おすすめ (購読候補の提案、M6) | ○ | ○ | ○ |
 
 ### 1.3 スコープ外 (MVP 後に検討)
 
@@ -34,6 +36,8 @@
 - 全文検索
 - ソーシャル機能 (共有・コメント)
 - iOS / Firefox 対応
+- Chrome 拡張のタブ表示 (フルページ UI)。Web 版はサイドパネルのみとする
+- フォルダの入れ子
 
 ## 2. 全体構成
 
@@ -50,6 +54,7 @@ flowchart LR
     DB[(PostgreSQL)]
   end
   F[(外部フィード)]
+  B[(Brave Search API)]
 
   A -- HTTPS / JSON --> P
   C -- HTTPS / JSON --> P
@@ -57,10 +62,12 @@ flowchart LR
   API --> DB
   W --> DB
   W -- HTTP GET --> F
+  W -- HTTPS --> B
 ```
 
 - API と fetcher は同一 Go モジュールの別バイナリ。DB を介してのみ連携し、直接通信しない。
 - 本番は自宅サーバー上の docker compose で caddy / api / fetcher / postgres を管理する (7.3)。
+- おすすめ (4.7) の Web 検索も fetcher から行う。クライアントは検索 API の鍵を持たない。
 - フィード取得はサーバー側のみで行う。クライアントは外部フィードに直接アクセスしない (理由: 取得の重複排除、クライアントの権限最小化、既読同期の一元化)。
 
 ## 3. リポジトリ構成 (monorepo)
@@ -77,6 +84,7 @@ trackingfob/
 │   │   ├── db/          # sqlc 生成コード
 │   │   ├── httpapi/     # huma ハンドラ・ミドルウェア
 │   │   ├── feed/        # 取得・解析・サニタイズ
+│   │   ├── discovery/   # おすすめ: 関心ワード抽出・Web 検索・候補採点
 │   │   └── retention/   # 記事保持バッチ
 │   ├── db/
 │   │   ├── migrations/  # goose SQL マイグレーション (バイナリに embed)
@@ -111,6 +119,7 @@ monorepo を選んだ理由: API スキーマ変更とクライアント修正�
 | DB ドライバ | pgx v5 (pgxpool) | PostgreSQL 専用で高機能・高速 |
 | クエリ | sqlc | SQL を書いて型付き Go コードを生成。ORM を挟まず、SQL の誤りを生成時に検出 |
 | マイグレーション | goose (SQL ファイルを `embed` でバイナリに同梱) | 起動時に適用でき、イメージに SQL ファイルを別途置かなくて済む |
+| 日本語形態素解析 | kagome v2 + IPA 辞書 (kagome-dict-ipa) | pure Go で辞書をバイナリに同梱でき、CGO 不要の静的バイナリを維持できる (4.7) |
 | フィード解析 | gofeed | RSS 0.9x/1.0/2.0, Atom, JSON Feed を 1 つで扱える |
 | HTTP クライアント | 標準 `net/http` + `net.Dialer.Control` で接続先 IP 検査 | SSRF 対策を接続時点で行える (4.6) |
 | HTML サニタイズ | bluemonday (UGCPolicy を基に調整) | 記事本文の XSS 対策 |
@@ -168,18 +177,24 @@ erDiagram
   feeds ||--o{ entries : has
   folders ||--o{ subscriptions : groups
   entries ||--o{ entry_states : "state of"
+  users ||--o{ interest_terms : has
+  users ||--o{ feed_candidates : has
+  users ||--o{ discovery_runs : has
 ```
 
 | テーブル | 主なカラム | 備考 |
 |---|---|---|
-| users | id (uuid), email (unique, 小文字正規化), password_hash, is_admin, failed_login_count, locked_until, created_at | |
+| users | id (uuid), email (unique, 小文字正規化), password_hash, is_admin, failed_login_count, locked_until, discovery_enabled (既定 false), created_at | |
 | invites | id, code_hash (unique), email (nullable), created_by, expires_at, used_by (nullable), used_at (nullable), created_at | |
 | refresh_tokens | id, user_id, family_id, token_hash, expires_at, revoked_at | |
 | feeds | id, url (unique, 正規化済み), title, site_url, etag, last_modified, next_fetch_at, fetch_interval_sec, error_count, last_error | 全ユーザー共有。同一 URL は 1 行 |
-| folders | id, user_id, name | (user_id, name) unique |
-| subscriptions | id, user_id, feed_id, folder_id (nullable), title_override, created_at | (user_id, feed_id) unique |
+| folders | id, user_id, name, sort_order | (user_id, name) unique。入れ子なし (1 階層) |
+| subscriptions | id, user_id, feed_id, folder_id (nullable), title_override, sort_order, created_at | (user_id, feed_id) unique。並び順はフォルダ内 (folder_id NULL は「未分類」内) で管理 |
 | entries | id (bigserial), feed_id, guid, url, title, author, content_html (サニタイズ済み), summary, published_at, fetched_at | (feed_id, guid) unique |
 | entry_states | user_id, entry_id, read_at, starred_at, updated_at | PK (user_id, entry_id)。行が無い = 未読・非スター |
+| interest_terms | user_id, term, weight, mode (`auto` / `pinned` / `excluded`), updated_at | PK (user_id, term)。`auto` は抽出のたびに置き換え、`pinned` / `excluded` はユーザー操作でのみ変わる |
+| feed_candidates | id, user_id, feed_url, site_url, title, description, score, matched_terms (text[]), sample_entries (jsonb, 最新 3 件のタイトル・URL), status (`new` / `later` / `subscribed` / `dismissed`), discovered_at, updated_at | (user_id, feed_url) unique。`dismissed` は削除せず残し再提案を防ぐ |
+| discovery_runs | id, user_id, started_at, finished_at, trigger (`schedule` / `manual`), queries (text[]), search_calls, candidates_found, status, error | 実行履歴。API 使用量の集計にも使う |
 
 設計判断:
 
@@ -188,6 +203,7 @@ erDiagram
 - 既読状態は「既読にした行だけ持つ」方式。理由: 新着記事ごとに全購読者分の行を作らずに済む。
 - 未読数は `entries` と `entry_states` の差分で計算する。性能問題が出たら `subscriptions.unread_count` のキャッシュ列を追加する (要検証)。
 - 古い記事の削除: 4.3.1 の保持ポリシーに従い日次バッチで削除。
+- `sort_order` は整数で、並べ替え時は対象範囲 (同一ユーザーのフォルダ群、または同一フォルダ内の購読群) を 1 トランザクションで振り直す。理由: 件数が少なく (数十〜数百) 単純さを優先。
 
 #### 4.3.1 記事保持ポリシー
 
@@ -220,10 +236,13 @@ erDiagram
 | POST | /subscriptions | ○ | URL を購読。HTML ページ URL ならフィードを自動検出 |
 | PATCH | /subscriptions/{id} | ○ | タイトル・フォルダ変更 |
 | DELETE | /subscriptions/{id} | ○ | 購読解除 |
+| GET | /menu | ○ | 左メニュー描画用。フォルダ (並び順)・各購読・未読数・スター数・おすすめ新着数を 1 回で返す |
 | GET | /folders | ○ | フォルダ一覧 |
 | POST | /folders | ○ | フォルダ作成 |
 | PATCH | /folders/{id} | ○ | フォルダ名変更 |
 | DELETE | /folders/{id} | ○ | フォルダ削除 (中の購読はフォルダ無しへ) |
+| PUT | /folders/order | ○ | フォルダの並び順を一括指定 `[folder_id, ...]` |
+| PUT | /folders/{id}/subscriptions/order | ○ | フォルダ内の購読の並び順を一括指定。`id=none` で未分類 |
 | GET | /entries | ○ | 記事一覧。クエリ: `feed_id`, `folder_id`, `status=unread\|starred\|all`, `cursor`, `limit` |
 | GET | /entries/{id} | ○ | 記事詳細 (本文含む) |
 | PUT | /entries/state | ○ | 既読・スターの一括更新 `[{entry_id, read, starred}]` |
@@ -232,6 +251,14 @@ erDiagram
 | GET | /unread-count | ○ | 合計未読数 (拡張のバッジ用、軽量) |
 | POST | /opml/import | ○ | OPML 取り込み |
 | GET | /opml/export | ○ | OPML 出力 |
+| GET | /recommendations | ○ | 購読候補一覧。クエリ: `status=new\|later` |
+| POST | /recommendations/{id}/subscribe | ○ | 候補を購読。body: `folder_id` (任意) |
+| POST | /recommendations/{id}/dismiss | ○ | 不要にする (再提案しない) |
+| POST | /recommendations/{id}/later | ○ | あとで |
+| POST | /recommendations/refresh | ○ | 手動実行。ユーザー毎 1 時間 1 回まで (超過は 429) |
+| GET | /interests | ○ | 関心ワード一覧 (auto / pinned / excluded) |
+| PUT | /interests/{term} | ○ | `mode` を `pinned` / `excluded` / `auto` に変更 |
+| PATCH | /me | ○ | `discovery_enabled` の切替 |
 | GET | /admin/invites | 管理者 | 招待コード一覧 (コード本体は返さない) |
 | POST | /admin/invites | 管理者 | 招待コード発行。平文コードはこの応答でのみ返す |
 | DELETE | /admin/invites/{id} | 管理者 | 未使用コードの失効 |
@@ -271,6 +298,70 @@ erDiagram
 | 並行数 | 全体 32、同一ホスト 2 (goroutine + セマフォ) |
 | User-Agent | `trackingfob/<version> (+<プロジェクトURL>)` |
 
+### 4.7 おすすめ (購読候補の提案)
+
+登録済みフィードの内容から関心ワードを抽出し、Web 検索で新しいフィードを探して提案する。`users.discovery_enabled = true` のユーザーのみ対象。
+
+#### 4.7.1 処理の流れ
+
+fetcher 内のジョブとして、対象ユーザーごとに 1 日 1 回 (04:00 JST、ユーザー毎に開始時刻を数分ずらす) 実行する。
+
+1. 関心ワード抽出 (4.7.2)。
+2. 検索クエリ生成: `pinned` 全件 + `auto` 上位から、合計 5 語を選ぶ。`excluded` は使わない。クエリは `<語> ブログ` (日本語語) / `<語> blog` (英語語) とする。
+3. Brave Search API (`/res/v1/web/search`) を 1 語 1 回、`count=10` で呼ぶ。最大 5 回 / 日 / ユーザー。
+4. 結果 URL (最大 50 件) をホスト単位で重複排除し、各ページを取得してフィードを探す。
+   1. HTML 内の `<link rel="alternate" type="application/rss+xml|atom+xml|feed+json">`
+   2. 見つからなければ同一ホストの `/feed`, `/rss`, `/rss.xml`, `/atom.xml`, `/index.xml` を順に HEAD/GET
+5. 候補の除外: 解析失敗、最新記事が 30 日より古い、既に購読済み、`feed_candidates` に `dismissed` で存在。
+6. 採点 (4.7.3) し、上位 20 件を `feed_candidates` に upsert (`status=new`)。既存の `new` / `later` はスコアを更新。
+7. `discovery_runs` に結果を記録。
+
+取得には 4.6 の HTTP クライアント (SSRF 防止・サイズ上限・タイムアウト) をそのまま使う。候補ページ取得の並行数は 4。
+
+#### 4.7.2 関心ワード抽出 (統計的手法)
+
+| 項目 | 仕様 |
+|---|---|
+| 対象文書 | ユーザーの購読フィードの過去 30 日の記事のタイトル + summary (HTML 除去) |
+| 重み | 既読 1.5 倍、スター 3.0 倍、未読 1.0 倍 |
+| 分かち書き | 日本語: kagome (IPA 辞書) で名詞 (一般・固有名詞・サ変接続) のみ採用。英語: 空白・記号で分割し小文字化、ストップワード除去 |
+| 除外 | 1 文字語、数字のみ、ストップワード (「こと」「ため」等の辞書) |
+| 連結 | 連続する名詞を複合語として 1 語にまとめる (例: 「機械」「学習」→「機械学習」) |
+| スコア | TF-IDF。TF = ユーザー文書群内の重み付き出現数、IDF = 全フィードの過去 30 日記事を文書集合とする |
+| 出力 | 上位 30 語を `interest_terms` (`mode=auto`) に置き換え保存 |
+
+LLM は使わない。理由: 費用ゼロ、閲覧傾向を外部の LLM に送らない、結果が決定的でテストしやすい。
+
+#### 4.7.3 候補の採点
+
+```
+score = 0.6 * 類似度 + 0.25 * 更新頻度 + 0.15 * 新しさ
+```
+
+| 要素 | 定義 |
+|---|---|
+| 類似度 | 候補フィードの最新 20 記事から 4.7.2 と同じ方法で語ベクトルを作り、ユーザーの関心ワードベクトルとのコサイン類似度 (0〜1) |
+| 更新頻度 | 直近 30 日の記事数 / 30 を 1 日 1 件で 1.0 に正規化 (上限 1.0) |
+| 新しさ | 最新記事が今日なら 1.0、30 日前で 0 の線形 |
+
+`matched_terms` には類似度に寄与した上位 5 語を保存し、画面で「おすすめ理由」として表示する。重みは初期値で、運用しながら調整する。
+
+#### 4.7.4 Brave Search API
+
+| 項目 | 仕様 |
+|---|---|
+| 料金 | 1,000 リクエストあたり $5、毎月 $5 分の無料クレジット (約 1,000 回)。クレジットカード登録が必要 (2026-12 時点の調査。公式ページで要確認) |
+| 想定使用量 | 1 ユーザー 5 回 / 日 = 約 150 回 / 月。無料クレジット内で約 6 ユーザー |
+| 上限制御 | 全ユーザー合計の月間呼び出し数を `discovery_runs.search_calls` で集計し、環境変数 `DISCOVERY_MONTHLY_LIMIT` (既定 900) に達したらその月は停止 |
+| 鍵 | Docker secret `brave_api_key` (`X-Subscription-Token` ヘッダ)。fetcher のみが持つ |
+| 失敗時 | 429 / 5xx は当日の残りクエリを中止し、翌日再実行。ログに記録 |
+
+#### 4.7.5 プライバシー
+
+- Brave に送られるのは関心ワードから作った検索クエリのみ。記事本文・購読 URL・ユーザー情報は送らない。
+- 機能は既定でオフ。設定画面でユーザー自身が有効化する。有効化時に「関心ワードが検索クエリとして外部 (Brave) に送信される」旨を表示する。
+- `excluded` にした語は以後クエリに使わない。
+
 ## 5. Android アプリ (Kotlin)
 
 ### 5.1 技術選定
@@ -309,20 +400,52 @@ android/
 | 画面 | 内容 |
 |---|---|
 | ログイン / 登録 | メール・パスワード。登録時は招待コード入力 |
-| 購読一覧 | フォルダ別ツリー、未読数表示 |
+| 左メニュー | 5.3.1 |
 | 記事一覧 | 未読 / スター / すべて切替、スワイプで既読・スター |
 | 記事詳細 | 本文表示、元記事をブラウザ (Custom Tabs) で開く |
 | 購読追加 | URL 入力。Android の共有メニューからの URL 受け取りにも対応 |
-| 設定 | 同期間隔、ログアウト、サーバー URL |
+| おすすめ | 5.3.2 |
+| 設定 | 同期間隔、ログアウト、サーバー URL、おすすめ機能の有効化 |
 | 招待管理 (管理者のみ) | 招待コード発行・一覧・失効 |
 
 画面配置 (Fold8):
 
 | 状態 | レイアウト |
 |---|---|
-| 折りたたみ (カバー画面) | 1 ペイン: 購読一覧 → 記事一覧 → 記事詳細 を画面遷移 |
-| 展開 (メイン画面) | 2 ペイン: 左に記事一覧 (上部に購読・フォルダ選択)、右に記事詳細 |
+| 折りたたみ (カバー画面) | 左メニューはモーダルドロワー (左上のメニューボタンまたは左端スワイプで開く)。本文は 1 ペイン: 記事一覧 → 記事詳細 を画面遷移 |
+| 展開 (メイン画面) | 左メニューは常時表示 (PermanentNavigationDrawer)。本文は 2 ペイン: 記事一覧 + 記事詳細。メニューは幅 72dp (アイコン + 未読数のみ) に折りたためる |
 | 開閉時 | 選択中の記事とスクロール位置を保持 (`rememberSaveable` + ViewModel) |
+
+#### 5.3.1 左メニュー
+
+Android と Chrome 拡張で同じ構成にする。
+
+| 順 | 項目 | 表示 | 選択時 |
+|---|---|---|---|
+| 1 | すべて | 未読数 | 全購読の記事一覧 |
+| 2 | スター | 件数 | スター付き記事一覧 |
+| 3 | おすすめ | 新着候補数バッジ | おすすめ画面 |
+| 4 | フォルダ (並び順どおり) | フォルダ名 + 未読数。タップで開閉し中の購読を表示 | フォルダ名: フォルダ内の記事一覧 / 購読: その購読の記事一覧 |
+| 5 | 未分類 | 未読数。開閉で中の購読を表示 | 同上 |
+| - | 区切り線 | | |
+| 6 | 購読を追加 | | 購読追加画面 |
+| 7 | 設定 | | 設定画面 |
+| 8 | 招待管理 | 管理者のみ表示 | 招待管理画面 |
+
+- データは `GET /menu` から取得し、Room にキャッシュする (オフライン時も表示)。
+- フォルダの開閉状態は端末ローカルに保存する。
+- 編集モード (メニュー下部の「編集」): フォルダの作成・名前変更・削除、ドラッグでフォルダと購読の並べ替え。購読の長押しで「フォルダへ移動」「名前変更」「購読解除」。
+
+#### 5.3.2 おすすめ画面
+
+| 要素 | 内容 |
+|---|---|
+| 機能オフ時 | 説明 (外部送信の内容を含む) と「有効にする」ボタンのみ表示 |
+| タブ | 新着 / あとで |
+| 候補カード | サイト名、URL、説明、最新記事タイトル 3 件、おすすめ理由 (`matched_terms` のチップ) |
+| 操作 | 購読 (フォルダ選択ダイアログ) / あとで / 不要 |
+| 関心ワード | 画面上部の「関心ワード」から一覧を開き、語ごとに 固定 / 除外 / 自動 を切替 |
+| 更新 | 手動更新ボタン (1 時間 1 回)。最終実行日時を表示 |
 
 ### 5.4 API クライアント (手書き)
 
@@ -388,10 +511,20 @@ OkHttp 設定:
 | 要素 | 役割 |
 |---|---|
 | service worker | API 通信、トークン更新、`chrome.alarms` で 5 分毎に `/unread-count` を取得しバッジ更新 |
-| side panel | メイン UI。購読一覧・記事一覧・記事本文 |
+| side panel | 唯一のメイン UI (タブ表示は作らない)。左メニュー (5.3.1 と同構成)・記事一覧・記事本文・おすすめ画面 (5.3.2 と同構成) |
 | popup | 未読数、閲覧中ページのフィード検出結果と「購読」ボタン |
 | content script | 閲覧中ページの `<link rel="alternate" type="application/rss+xml\|atom+xml\|feed+json">` を抽出して service worker へ送る |
 | options page | サーバー URL 設定、ログイン、招待コードによる登録、OPML インポート / エクスポート、招待コード管理 (管理者のみ) |
+
+サイドパネルのレイアウト (パネル幅はユーザーが変更可能なため幅で切り替える):
+
+| パネル幅 | 左メニュー | 本文 |
+|---|---|---|
+| 480px 未満 | ハンバーガーボタンで開閉するオーバーレイ | 記事一覧 → 記事本文を画面遷移 |
+| 480px 以上 | 常時表示 (幅 200px、アイコン + 未読数のみの 56px に折りたたみ可) | 記事一覧 → 記事本文を画面遷移 |
+
+- フォルダ・購読の並べ替えと移動はドラッグ & ドロップ (HTML Drag and Drop API)。編集モード中のみ有効にし誤操作を防ぐ。
+- 480px の閾値は実装時に実機で調整する。
 
 ### 6.3 権限
 
@@ -426,8 +559,9 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 | 項目 | 対応 |
 |---|---|
 | XSS | 本文をサーバーで bluemonday サニタイズ。クライアントでも JS 無効表示 |
-| SSRF | 4.6 の IP 制限 |
-| 認証情報 | 秘密値 (DB パスワード・JWT 署名鍵) は Docker secrets。`secrets/` は .gitignore 対象でコミットしない |
+| SSRF | 4.6 の IP 制限。おすすめの候補ページ取得 (4.7) にも同じクライアントを使う |
+| 閲覧傾向の外部送信 | おすすめは既定オフ。送信は検索クエリのみ (4.7.5) |
+| 認証情報 | 秘密値 (DB パスワード・JWT 署名鍵・Brave API キー) は Docker secrets。`secrets/` は .gitignore 対象でコミットしない |
 | 招待制 | 招待コードはハッシュ保存・1 回限り・7 日失効 (4.2.1) |
 | 通信 | 本番は HTTPS 必須。Android は cleartext 無効。TLS 終端は caddy (7.3.2) |
 | ドメイン秘匿 | 自宅サーバーのドメイン名・IP はリポジトリにコミットしない。`.env` (gitignore 対象) の `PUBLIC_HOSTNAME` で渡す |
@@ -446,7 +580,7 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 | postgres | postgres:19 | なし (内部ネットワークのみ) | `pgdata` | パスワードは secret `db_password` |
 | caddy | caddy:2 | 80/tcp, 443/tcp, 443/udp | `caddy_data` (証明書), `caddy_config` | 7.3.2 |
 | api | 自前ビルド (`trackingfob-server`) | なし (caddy からのみ到達) | なし | 起動時に goose で未適用マイグレーションを適用。secrets: `db_password`, `jwt_signing_key` |
-| fetcher | 自前ビルド (`trackingfob-fetcher`) | なし | なし | 外向き通信のみ。secret: `db_password` |
+| fetcher | 自前ビルド (`trackingfob-fetcher`) | なし | なし | 外向き通信のみ。secrets: `db_password`, `brave_api_key` |
 
 - API / fetcher は同一 Dockerfile (multi-stage、`CGO_ENABLED=0` の静的バイナリ、実行イメージは distroless/static、非 root ユーザー) で 2 バイナリをビルドし、`docker compose up -d --build` でサーバー上でビルドする。
 - 全サービス `restart: unless-stopped`、postgres に healthcheck を設定し api / fetcher は `depends_on: condition: service_healthy`。
@@ -455,11 +589,12 @@ API の origin を manifest に直書きしない理由: リポジトリが publ
 - 初期セットアップ手順 (予定):
   1. `secrets/db_password` にランダム文字列を書く。
   2. `openssl genpkey -algorithm ed25519 -out secrets/jwt_signing_key.pem` で署名鍵を作る。
-  3. `.env` に `PUBLIC_HOSTNAME=<自宅サーバーのドメイン>` と `ACME_EMAIL=<証明書通知用メール>` を書く。
-  4. ルーターで 80/tcp, 443/tcp, 443/udp をサーバーへ転送する。
-  5. `docker compose up -d --build` で起動する。
-  6. `curl -I https://<PUBLIC_HOSTNAME>/api/v1/healthz` で 200 と有効な証明書を確認する。
-  7. `docker compose exec api trackingfob-server admin create --email <email>` で初代管理者を作る。
+  3. Brave Search API のダッシュボードで API キーを発行し `secrets/brave_api_key` に書く (おすすめを使わない場合は空ファイル。空なら fetcher は discovery を実行しない)。
+  4. `.env` に `PUBLIC_HOSTNAME=<自宅サーバーのドメイン>` と `ACME_EMAIL=<証明書通知用メール>` を書く。
+  5. ルーターで 80/tcp, 443/tcp, 443/udp をサーバーへ転送する。
+  6. `docker compose up -d --build` で起動する。
+  7. `curl -I https://<PUBLIC_HOSTNAME>/api/v1/healthz` で 200 と有効な証明書を確認する。
+  8. `docker compose exec api trackingfob-server admin create --email <email>` で初代管理者を作る。
 
 #### 7.3.2 外部公開
 
@@ -535,10 +670,11 @@ Caddyfile の想定:
 | # | 内容 | 完了条件 |
 |---|---|---|
 | M1 | API 基盤: 認証・招待・購読・fetcher・記事一覧 | curl で管理者作成 → 招待コード発行 → 登録 → 購読 → 記事取得 → 既読化ができる |
-| M2 | Chrome 拡張 MVP | サイドパネルで記事を読み既読化、バッジに未読数表示、閲覧中ページから購読 |
-| M3 | Android MVP | ログイン、一覧・詳細表示、既読・スター、オフライン閲覧、Fold8 の開閉で 1 / 2 ペイン切替 |
+| M2 | Chrome 拡張 MVP | サイドパネルの左メニューからフォルダ・購読を選んで記事を読み既読化、フォルダの作成と並べ替え、バッジに未読数表示、閲覧中ページから購読 |
+| M3 | Android MVP | ログイン、左メニュー (閉: ドロワー / 開: 常時表示)、フォルダの作成と並べ替え、一覧・詳細表示、既読・スター、オフライン閲覧、Fold8 の開閉で 1 / 2 ペイン切替 |
 | M4 | 同期・OPML | `/sync` による差分同期、OPML 入出力 |
 | M5 | 運用 | 自宅サーバーへデプロイ、外部公開、記事保持期間バッチ、日次バックアップ |
+| M6 | おすすめ | 関心ワードが抽出され、日次ジョブで候補が保存され、Android と拡張のおすすめ画面から購読・不要・あとでが操作できる。月間上限で検索が止まる |
 
 ## 9. 決定事項と未決定事項
 
@@ -562,6 +698,11 @@ Caddyfile の想定:
 | 14 | Android ローカル DB | Room 3 | 5.1 |
 | 15 | Android ビルド | Kotlin 2.4.20 + AGP 9 | 5.1 |
 | 16 | 拡張のビルド | WXT (CRXJS から変更) | 6.1 |
+| 17 | 画面構成 | Android・拡張とも左メニュー (すべて / スター / おすすめ / フォルダ / 未分類) | 5.3.1 |
+| 18 | Web 版の表示形態 | サイドパネルのみ (タブ表示なし) | 6.2 |
+| 19 | フォルダ | 1 階層、並べ替え可 | 4.3 |
+| 20 | おすすめの検索サービス | Brave Search API | 4.7.4 |
+| 21 | 関心ワード抽出 | 統計的手法 (kagome + TF-IDF)、LLM 不使用 | 4.7.2 |
 
 #### 9.1.1 MVP 後に検討
 
@@ -572,6 +713,4 @@ Caddyfile の想定:
 
 ### 9.2 未決定事項
 
-| # | 項目 | 候補 |
-|---|---|---|
 なし。
